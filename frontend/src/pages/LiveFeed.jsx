@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState } from "react";
+import Panel from "../components/Panel";
+import EmptyState from "../components/EmptyState";
+import NodePicker from "../components/NodePicker";
+import StatusDot from "../components/StatusDot";
+import { usePolling } from "../hooks/usePolling";
+import { api } from "../api";
+import { tierOf, TIER_LABEL } from "../tier";
+
+function useLiveFrame(nodeId, overlay) {
+  const [url, setUrl] = useState(null);
+  const objectUrlRef = useRef(null);
+
+  useEffect(() => {
+    if (!nodeId) return;
+    const ws = new WebSocket(api.liveWsUrl(nodeId, overlay));
+    ws.binaryType = "blob";
+    ws.onmessage = (evt) => {
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      const objUrl = URL.createObjectURL(evt.data);
+      objectUrlRef.current = objUrl;
+      setUrl(objUrl);
+    };
+    return () => {
+      ws.close();
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      setUrl(null);
+    };
+  }, [nodeId, overlay]);
+
+  return url;
+}
+
+// A capture within this many seconds of "now" counts as "just happened"
+const FLASH_WINDOW_S = 2.0;
+
+export default function LiveFeed() {
+  const { data: nodes } = usePolling(() => api.getNodes(), 1000);
+  const [selected, setSelected] = useState(null);
+  const [overlay, setOverlay] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const lastFlashedCapture = useRef(null);
+
+  useEffect(() => {
+    if (!selected && nodes?.length) {
+      const firstOnline = nodes.find((n) => n.online) || nodes[0];
+      setSelected(firstOnline.node_id);
+    }
+  }, [nodes, selected]);
+
+  const node = (nodes || []).find((n) => n.node_id === selected);
+  const frameUrl = useLiveFrame(node?.online ? selected : null, overlay);
+  const tier = tierOf(node?.state);
+
+  // Poll recent alerts to check if the last frame for this node was enhanced
+  const { data: alerts } = usePolling(() => api.getAlerts(), 2000);
+  const lastAlert = (alerts || []).filter((a) => a.node_id === selected).slice(-1)[0];
+  const lastFrameEnhanced = lastAlert?.frame_enhanced === true;
+
+  // Poll sensitivity to show darkness_threshold status
+  const { data: sensitivity } = usePolling(() => api.getSensitivity(), 5000);
+  const darknessThreshold = sensitivity?.darkness_threshold ?? null;
+
+  useEffect(() => {
+    const capturedAt = node?.last_evidence_capture_at;
+    if (!capturedAt) return;
+    const ageS = Date.now() / 1000 - capturedAt;
+    if (capturedAt !== lastFlashedCapture.current && ageS < FLASH_WINDOW_S) {
+      lastFlashedCapture.current = capturedAt;
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 900);
+      return () => clearTimeout(t);
+    }
+  }, [node?.last_evidence_capture_at]);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+      <Panel eyebrow="Bible v6" title="Live Feed">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
+          <NodePicker nodes={nodes} selected={selected} onSelect={setSelected} />
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+            {/* Zero-DCE++ status indicator */}
+            {darknessThreshold !== null && (
+              <span style={{
+                fontSize: 11, padding: "3px 8px", borderRadius: 4,
+                background: "var(--bg-raised)", border: "1px solid var(--border-hairline)",
+                color: "var(--ink-muted)",
+              }}>
+                🌙 gate: {(darknessThreshold * 255).toFixed(0)}/255
+              </span>
+            )}
+            {lastFrameEnhanced && (
+              <span style={{
+                fontSize: 11, padding: "3px 8px", borderRadius: 4,
+                background: "rgba(147,197,253,0.15)", border: "1px solid rgba(147,197,253,0.3)",
+                color: "#93c5fd", fontWeight: 600,
+              }}>
+                🌙 Low-light mode active
+              </span>
+            )}
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--ink-muted)" }}>
+              <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} />
+              Mask overlay
+            </label>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title={selected ? `${selected} — ${TIER_LABEL[tier]}` : "No node selected"} style={{ maxWidth: 760 }}>
+        {!node && <EmptyState>Waiting for node list from the backend…</EmptyState>}
+
+        {node && !node.online && (
+          <EmptyState>
+            {node.node_id} is offline.
+            {node.error ? (
+              <div className="mono" style={{ marginTop: 8, fontSize: 11, color: "var(--ink-faint)" }}>
+                {node.error}
+              </div>
+            ) : null}
+          </EmptyState>
+        )}
+
+        {node && node.online && (
+          <div
+            className={`tier-${tier}`}
+            style={{
+              position: "relative",
+              overflow: "hidden",
+              borderRadius: "var(--radius-md)",
+              border: `2px solid ${
+                flash ? "var(--signal-amber)" :
+                tier === "critical" ? "var(--tier-critical)" : tier === "warning" ? "var(--tier-warning)" : "var(--border-hairline)"
+              }`,
+              boxShadow: flash ? "0 0 24px var(--signal-amber)" : "none",
+              transition: "box-shadow 0.15s, border-color 0.15s",
+              aspectRatio: "4 / 3",
+              maxWidth: 720,
+              background: "#000",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {frameUrl ? (
+              <img src={frameUrl} alt={`${selected} live feed`} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+            ) : (
+              <span style={{ color: "var(--ink-muted)", fontSize: 13 }}>connecting…</span>
+            )}
+            <div className="signal-noise-overlay" />
+
+            {/* State badge — top left */}
+            <div style={{
+              position: "absolute", top: 10, left: 10,
+              display: "flex", alignItems: "center", gap: 6,
+              background: "rgba(10,13,18,0.7)", borderRadius: 4, padding: "4px 8px",
+              fontSize: 11,
+            }} className="mono">
+              <StatusDot status={tier} />
+              {TIER_LABEL[tier].toUpperCase()}
+            </div>
+
+            {/* Zero-DCE++ active badge — top right corner of video */}
+            {lastFrameEnhanced && (
+              <div style={{
+                position: "absolute", top: 10, right: flash ? 170 : 10,
+                background: "rgba(147,197,253,0.2)", border: "1px solid rgba(147,197,253,0.5)",
+                color: "#93c5fd", borderRadius: 4, padding: "3px 8px",
+                fontSize: 10, fontWeight: 600,
+                transition: "right 0.2s",
+              }} className="mono">
+                🌙 LOW-LIGHT
+              </div>
+            )}
+
+            {/* Evidence captured flash badge */}
+            {flash && (
+              <div style={{
+                position: "absolute", top: 10, right: 10,
+                background: "var(--signal-amber)", color: "var(--bg-void)",
+                borderRadius: 4, padding: "4px 10px", fontSize: 11, fontWeight: 700,
+              }} className="mono">
+                EVIDENCE CAPTURED
+              </div>
+            )}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
