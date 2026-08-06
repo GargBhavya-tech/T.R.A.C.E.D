@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
   "name": "trace-frontend",
-=======
-  "name": "tamperguard-frontend",
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -15,12 +11,8 @@
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-<<<<<<< HEAD
     "react-router-dom": "^6.26.2",
     "recharts": "^3.10.1"
-=======
-    "react-router-dom": "^6.26.2"
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

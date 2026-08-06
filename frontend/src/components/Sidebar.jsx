@@ -5,7 +5,6 @@ import {
 } from "./icons";
 
 const NAV = [
-<<<<<<< HEAD
   { to: "/dashboard/live-feed", label: "Live Feed", Icon: IconFeed },
   { to: "/dashboard/zone-editor", label: "Zone Editor", Icon: IconZone },
   { to: "/dashboard/sensitivity", label: "Sensitivity", Icon: IconSliders },
@@ -14,16 +13,6 @@ const NAV = [
   { to: "/dashboard/node-map", label: "Node Map", Icon: IconMap },
   { to: "/dashboard/suppression", label: "Suppression Stats", Icon: IconSuppression },
   { to: "/dashboard/metrics", label: "Metrics", Icon: IconMetrics },
-=======
-  { to: "/live-feed", label: "Live Feed", Icon: IconFeed },
-  { to: "/zone-editor", label: "Zone Editor", Icon: IconZone },
-  { to: "/sensitivity", label: "Sensitivity", Icon: IconSliders },
-  { to: "/timeline", label: "Tamper Timeline", Icon: IconTimeline },
-  { to: "/alerts", label: "Alert Log", Icon: IconAlert },
-  { to: "/node-map", label: "Node Map", Icon: IconMap },
-  { to: "/suppression", label: "Suppression Stats", Icon: IconSuppression },
-  { to: "/metrics", label: "Metrics", Icon: IconMetrics },
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
 ];
 
 export default function Sidebar() {
@@ -43,7 +32,6 @@ export default function Sidebar() {
         <NavLink
           key={to}
           to={to}
-<<<<<<< HEAD
           className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
           style={({ isActive }) => ({
             display: "flex",
@@ -51,14 +39,6 @@ export default function Sidebar() {
             gap: "12px",
             padding: "10px 12px",
             borderRadius: "6px",
-=======
-          style={({ isActive }) => ({
-            display: "flex",
-            alignItems: "center",
-            gap: "var(--space-3)",
-            padding: "10px var(--space-3)",
-            borderRadius: "var(--radius-sm)",
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
             textDecoration: "none",
             color: isActive ? "var(--bg-void)" : "var(--ink-muted)",
             background: isActive ? "var(--signal-amber)" : "transparent",

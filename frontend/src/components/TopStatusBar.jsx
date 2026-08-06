@@ -39,7 +39,6 @@ export default function TopStatusBar() {
         >
           T
         </div>
-<<<<<<< HEAD
         <h1 style={{ fontSize: 16, letterSpacing: "0.02em" }}>T.R.A.C.E</h1>
       </div>
 
@@ -72,27 +71,6 @@ export default function TopStatusBar() {
         </div>
       </div>
 
-=======
-        <h1 style={{ fontSize: 16, letterSpacing: "0.02em" }}>TamperGuard</h1>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-5)", fontSize: 12.5 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 6, color: error ? "var(--tier-critical)" : "var(--signal-amber)" }}>
-          <IconLive className={error ? undefined : "pulse-dot"} />
-          {error ? "backend unreachable" : "live"}
-        </span>
-        <span className="mono" style={{ color: "var(--ink-muted)" }}>
-          {online}/{total} nodes online
-        </span>
-        <span className="mono" style={{ color: "var(--ink-muted)" }}>
-          {(alerts || []).length} alerts · 5m
-        </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <StatusDot status={worstTier} size={9} />
-          <span style={{ textTransform: "capitalize" }}>{worstTier}</span>
-        </span>
-      </div>
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
     </header>
   );
 }

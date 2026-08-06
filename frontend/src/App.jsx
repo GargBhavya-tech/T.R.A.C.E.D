@@ -1,16 +1,9 @@
-<<<<<<< HEAD
 import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import TopStatusBar from "./components/TopStatusBar";
 
 import LandingPage from "./pages/LandingPage";
-=======
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import Sidebar from "./components/Sidebar";
-import TopStatusBar from "./components/TopStatusBar";
-
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
 import LiveFeed from "./pages/LiveFeed";
 import ZoneEditor from "./pages/ZoneEditor";
 import SensitivitySliders from "./pages/SensitivitySliders";
@@ -20,7 +13,6 @@ import NodeMap from "./pages/NodeMap";
 import SuppressionStats from "./pages/SuppressionStats";
 import MetricsPanel from "./pages/MetricsPanel";
 
-<<<<<<< HEAD
 import { api } from "./api";
 
 function DashboardLayout() {
@@ -87,36 +79,6 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-=======
-export default function App() {
-  return (
-    <BrowserRouter>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <TopStatusBar />
-        <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-          <Sidebar />
-          <main
-            style={{
-              flex: 1,
-              overflowY: "auto",
-              padding: "var(--space-5)",
-            }}
-          >
-            <Routes>
-              <Route path="/" element={<Navigate to="/live-feed" replace />} />
-              <Route path="/live-feed" element={<LiveFeed />} />
-              <Route path="/zone-editor" element={<ZoneEditor />} />
-              <Route path="/sensitivity" element={<SensitivitySliders />} />
-              <Route path="/timeline" element={<TamperTimeline />} />
-              <Route path="/alerts" element={<AlertLog />} />
-              <Route path="/node-map" element={<NodeMap />} />
-              <Route path="/suppression" element={<SuppressionStats />} />
-              <Route path="/metrics" element={<MetricsPanel />} />
-            </Routes>
-          </main>
-        </div>
-      </div>
->>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
     </BrowserRouter>
   );
 }
