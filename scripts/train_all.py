@@ -101,13 +101,9 @@ def main() -> None:
         print("\n  Skipping XGBoost training (--skip-xgb set).")
 
     if not args.skip_cnn:
-        run(
-            [py, "-m", "detection.cnn_finetune",
-             "--manifest", str(cnn_manifest),
-             "--epochs", str(args.cnn_epochs),
-             "--checkpoint", str(REPO / "models" / "cnn_checkpoint.pt")],
-            "Fine-tune MobileNetV3-Small CNN",
-        )
+        print("\n  Skipping CNN fine-tuning — pre-trained Keras MobileNetV3 model is")
+        print("  already present at models/tamperguard_mobilenetv3.keras.")
+        print("  To retrain, run the Colab notebook and copy the .keras file here.")
     else:
         print("\n  Skipping CNN fine-tuning (--skip-cnn set).")
 
@@ -115,8 +111,8 @@ def main() -> None:
     print("=" * 60)
     print("  ALL STEPS COMPLETE")
     print("=" * 60)
-    print(f"  XGBoost model : models/tamperguard_classifier.ubj")
-    print(f"  CNN checkpoint: models/cnn_checkpoint.pt")
+    print(f"  XGBoost model : models/tamperguard_xgboost.json")
+    print(f"  CNN model     : models/tamperguard_mobilenetv3.keras")
     print()
     print("  Start the backend with:")
     print("    venv\\Scripts\\uvicorn backend.main:app --reload --port 8000")

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import TopStatusBar from "./components/TopStatusBar";
+import DotField from "./components/DotField";
 
 import LandingPage from "./pages/LandingPage";
 import LiveFeed from "./pages/LiveFeed";
@@ -15,41 +16,42 @@ import MetricsPanel from "./pages/MetricsPanel";
 
 import { api } from "./api";
 
-import DashboardBackground3D from "./components/DashboardBackground3D";
-
 function DashboardLayout() {
   return (
-    <div style={{ position: 'relative', height: '100%', width: '100%' }}>
-      {/* 3D canvas — z-index 0, fills screen */}
-      <DashboardBackground3D />
-
-      {/* UI sits above the canvas — z-index 1 */}
-      <div style={{ position: 'relative', zIndex: 1, height: '100%' }}>
-        <div className="app-grid" style={{ backgroundColor: 'transparent' }}>
-          <div className="app-topbar">
-            <TopStatusBar />
-          </div>
-          <div className="app-sidebar" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Sidebar />
-          </div>
-          <main
-            className="app-main"
-            style={{
-              padding: 'var(--space-6) var(--space-7)',
-              background: 'rgba(5, 8, 16, 0.55)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
-              borderLeft: '1px solid rgba(0, 220, 180, 0.12)',
-              display: 'flex',
-              justifyContent: 'center',
-            }}
-          >
-            <div style={{ width: '100%', maxWidth: 1080 }}>
-              <Outlet />
-            </div>
-          </main>
-        </div>
+    <div className="app-grid" style={{ position: "relative", minHeight: "100vh" }}>
+      <div style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: "auto" }}>
+        <DotField
+          dotRadius={1.5}
+          dotSpacing={14}
+          bulgeStrength={65}
+          glowRadius={180}
+          sparkle={false}
+          waveAmplitude={0}
+          gradientFrom="rgba(245, 158, 11, 0.30)"
+          gradientTo="rgba(251, 191, 36, 0.10)"
+          glowColor="#241c0e"
+        />
       </div>
+      <div className="app-topbar" style={{ position: "relative", zIndex: 1 }}>
+        <TopStatusBar />
+      </div>
+      <div className="app-sidebar" style={{ display: "flex", flexDirection: "column", position: "relative", zIndex: 1 }}>
+        <Sidebar />
+      </div>
+      <main className="app-main"
+        style={{
+          padding: "var(--space-6) var(--space-7)",
+          background: "transparent",
+          display: "flex",
+          justifyContent: "center", /* Center content */
+          position: "relative",
+          zIndex: 1
+        }}
+      >
+        <div style={{ width: "100%", maxWidth: 1080 }}>
+          <Outlet />
+        </div>
+      </main>
     </div>
   );
 }

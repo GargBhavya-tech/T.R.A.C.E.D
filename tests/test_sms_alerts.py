@@ -6,8 +6,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from alerting.sms_alerts import (
     Fast2SMSProvider,
+    GreenAPIProvider,
+    CompositeProvider,
     TamperAlert,
-    TwilioProvider,
     format_sms_body,
     send_sms_alert,
 )
@@ -49,7 +50,6 @@ def test_send_sms_alert_calls_provider_with_formatted_body():
     assert body == format_sms_body(_alert())
 
 def test_send_sms_alert_propagates_provider_failure():
-
     class _FailingProvider:
         def send(self, to_number, body):
             raise RuntimeError("provider unreachable")
@@ -66,21 +66,16 @@ def test_fast2sms_provider_sends_expected_request(monkeypatch):
     captured = {}
 
     class _FakeResponse:
-        def raise_for_status(self):
-            pass
+        def raise_for_status(self): pass
+        def json(self): return {"return": True}
 
-        def json(self):
-            return {"return": True}
-
-    def fake_post(url, headers=None, data=None, timeout=None):
+    def fake_post(url, headers=None, data=None, json=None, timeout=None):
         captured["url"] = url
         captured["headers"] = headers
         captured["data"] = data
-        captured["timeout"] = timeout
         return _FakeResponse()
 
     monkeypatch.setattr("alerting.sms_alerts.requests.post", fake_post)
-
     provider = Fast2SMSProvider(api_key="test-key-123")
     result = provider.send("9999999999", "hello world")
 
@@ -90,34 +85,50 @@ def test_fast2sms_provider_sends_expected_request(monkeypatch):
     assert captured["data"]["numbers"] == "9999999999"
     assert captured["data"]["message"] == "hello world"
 
-def test_twilio_provider_requires_full_credentials():
+def test_green_api_provider_requires_credentials(monkeypatch):
+    monkeypatch.delenv("GREEN_API_INSTANCE_ID", raising=False)
+    monkeypatch.delenv("GREEN_API_TOKEN", raising=False)
     with pytest.raises(ValueError):
-        TwilioProvider(account_sid="sid_only")
+        GreenAPIProvider()
 
-def test_twilio_provider_sends_expected_request(monkeypatch):
+def test_green_api_provider_sends_expected_request(monkeypatch):
     captured = {}
 
     class _FakeResponse:
-        def raise_for_status(self):
-            pass
+        def raise_for_status(self): pass
+        def json(self): return {"idMessage": "msg123"}
 
-        def json(self):
-            return {"sid": "SMxxxx"}
-
-    def fake_post(url, auth=None, data=None, timeout=None):
+    def fake_post(url, json=None, timeout=None, **kwargs):
         captured["url"] = url
-        captured["auth"] = auth
-        captured["data"] = data
+        captured["payload"] = json
         return _FakeResponse()
 
     monkeypatch.setattr("alerting.sms_alerts.requests.post", fake_post)
+    provider = GreenAPIProvider(id_instance="7103123456", api_token_instance="abc123token")
+    result = provider.send("919876543210", "tamper alert!")
 
-    provider = TwilioProvider(account_sid="AC123", auth_token="tok123", from_number="+15550001111")
-    result = provider.send("+919999999999", "hello world")
+    assert result == {"idMessage": "msg123"}
+    assert "7103123456" in captured["url"]
+    assert "abc123token" in captured["url"]
+    assert captured["payload"]["chatId"] == "919876543210@c.us"
+    assert captured["payload"]["message"] == "tamper alert!"
 
-    assert result == {"sid": "SMxxxx"}
-    assert "AC123" in captured["url"]
-    assert captured["auth"] == ("AC123", "tok123")
-    assert captured["data"]["From"] == "+15550001111"
-    assert captured["data"]["To"] == "+919999999999"
-    assert captured["data"]["Body"] == "hello world"
+def test_composite_provider_calls_all_and_collects_results():
+    p1 = _FakeProvider()
+    p2 = _FakeProvider()
+    composite = CompositeProvider([p1, p2])
+    results = composite.send("9999999999", "test body")
+    assert len(p1.calls) == 1
+    assert len(p2.calls) == 1
+    assert "_FakeProvider" in results
+
+def test_composite_provider_continues_on_partial_failure():
+    class _FailProvider:
+        def send(self, to_number, body):
+            raise RuntimeError("network down")
+
+    p1 = _FakeProvider()
+    composite = CompositeProvider([_FailProvider(), p1])
+    results = composite.send("9999999999", "test body")
+    assert len(p1.calls) == 1
+    assert "error" in results["_FailProvider"]

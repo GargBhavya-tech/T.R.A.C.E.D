@@ -1,16 +1,20 @@
+import BorderGlow from "./BorderGlow";
+
 export default function Panel({ title, eyebrow, actions, children, style }) {
   return (
-    <section
-      className="panel-card"
+    <BorderGlow
+      edgeSensitivity={30}
+      glowColor="45 90 60"
+      backgroundColor="var(--bg-panel-raised)"
+      borderRadius={12}
+      glowRadius={30}
+      glowIntensity={1.0}
+      coneSpread={25}
+      animated={false}
+      colors={['#f59e0b', '#fbbf24', '#d97706']}
       style={{
-        background: "var(--bg-panel-raised)",
-        border: "1px solid var(--border-hairline)",
-        borderRadius: "12px", /* refined border-radius */
-        padding: "var(--space-5)", /* standardized padding */
-        boxShadow: "0 4px 20px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.2)", /* subtle depth */
-        display: "flex",
-        flexDirection: "column",
-        gap: "var(--space-4)", /* consistent gap between header and content */
+        padding: "var(--space-5)",
+        gap: "var(--space-4)",
         ...style,
       }}
     >
@@ -44,6 +48,7 @@ export default function Panel({ title, eyebrow, actions, children, style }) {
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
         {children}
       </div>
-    </section>
+    </BorderGlow>
   );
 }
+

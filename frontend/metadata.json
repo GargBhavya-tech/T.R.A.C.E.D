@@ -1,6 +1,6 @@
 {
   "name": "T.R.A.C.E.D",
-  "description": "Autonomous Video Monitoring & Intelligent Mitigation",
+  "description": "Imported from GitHub: GargBhavya-tech/TRACE-Frontend",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

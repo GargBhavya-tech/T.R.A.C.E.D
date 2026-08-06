@@ -13,22 +13,15 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background: #050810;
 }
 
 body {
-  background: transparent;
+  background: var(--bg-void);
   color: var(--ink-primary);
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-}
-
-#root {
-  position: relative;
-  z-index: 1;
-  background: transparent !important;
 }
 
 h1,
@@ -151,10 +144,6 @@ button {
 
 .panel-card {
   transition: all 0.3s ease;
-  background: rgba(15, 15, 25, 0.5) !important;
-  backdrop-filter: blur(10px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
-  border: 1px solid rgba(0, 255, 204, 0.15) !important;
 }
 
 .panel-card:hover {
@@ -168,30 +157,20 @@ button {
   grid-template-columns: var(--sidebar-width) 1fr;
   grid-template-rows: var(--topbar-height) 1fr;
   height: 100%;
-  position: relative;
-  z-index: 1;
-  background: transparent !important;
 }
 
 .app-topbar {
   grid-column: 1 / -1;
-  position: relative;
-  z-index: 10;
 }
 
 .app-sidebar {
   grid-column: 1 / 2;
   overflow-y: auto;
-  position: relative;
-  z-index: 5;
 }
 
 .app-main {
   grid-column: 2 / 3;
   overflow-y: auto;
-  position: relative;
-  z-index: 5;
-  background: transparent !important;
 }
 
 @media (max-width: 768px) {

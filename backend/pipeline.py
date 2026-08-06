@@ -9,11 +9,12 @@ from typing import Optional
 
 import cv2
 import numpy as np
+import pickle
+import warnings
 
 from capture.node_capture import NodeCapture
 from detection.adjacency import AdjacencyConfig
 from detection.background_model import BackgroundModel
-from detection.cnn_data_prep import IDX_TO_LABEL, _preprocess
 from detection.cnn_inference_hook import CNNInferenceHook, ConfirmedEvent
 from detection.escalation import escalate
 from detection.evidence_capture import EvidenceCapture
@@ -36,7 +37,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ZONES_DIR = REPO_ROOT / "data" / "zones"
 EVIDENCE_DIR = REPO_ROOT / "data" / "evidence"
 AUDIT_LOG_PATH = REPO_ROOT / "data" / "audit_log.csv"
-CNN_CHECKPOINT_PATH = REPO_ROOT / "models" / "cnn_checkpoint.pt"
+CNN_MODEL_PATH = REPO_ROOT / "models" / "tamperguard_mobilenetv3.keras"
+_LABEL_MAP_PATH = REPO_ROOT / "models" / "tamperguard_label_map.pkl"
+
+# Load IDX_TO_LABEL from the trained label map; fall back to empty dict
+# if no model files exist (classical-only mode).
+try:
+    with open(str(_LABEL_MAP_PATH), "rb") as _f:
+        IDX_TO_LABEL: dict = pickle.load(_f)
+except Exception:
+    IDX_TO_LABEL = {}
 
 def _zone_path(node_id: str) -> Path:
     return ZONES_DIR / f"{node_id}.json"
@@ -99,6 +109,7 @@ class NodePipeline(threading.Thread):
         self.cnn_hook = cnn_hook
         self._stop_event = threading.Event()
         self._start_time = time.monotonic()
+        self._last_sms_sent_time = 0.0
 
         self.zone_set = load_zone_set(node_id)
         self._reload_zones = threading.Event()
@@ -367,6 +378,14 @@ class NodePipeline(threading.Thread):
 
         if self.sms_provider is None or self.sms_to_number is None:
             return
+
+        # RATE LIMITING: Prevent alert spam when fluttering between WARNING and CRITICAL
+        now = time.time()
+        if now - self._last_sms_sent_time < 60.0:
+            print(f"[NodePipeline:{self.node_id}] Suppressing SMS alert (rate limited: < 60s)")
+            return
+        self._last_sms_sent_time = now
+
         from alerting.sms_alerts import TamperAlert as SMSAlert, send_sms_alert
         severity = tier.value if tier is not None else "WARNING"
         sms_alert = SMSAlert(
@@ -431,32 +450,44 @@ class PipelineManager:
 
     @staticmethod
     def _try_load_sms_provider():
-
-        if not os.environ.get("FAST2SMS_API_KEY"):
-            print("[PipelineManager] FAST2SMS_API_KEY not set — SMS alerts disabled, "
-                  "Telegram/dashboard alerts still work")
-            return None
-        from alerting.sms_alerts import Fast2SMSProvider
+        providers = []
+        
+        from alerting.sms_alerts import Fast2SMSProvider, GreenAPIProvider, CompositeProvider
+        
         try:
-            return Fast2SMSProvider()
+            if os.environ.get("FAST2SMS_API_KEY"):
+                providers.append(Fast2SMSProvider())
         except Exception as e:
-            print(f"[PipelineManager] could not initialize SMS provider: {e} — SMS alerts disabled")
+            print(f"[PipelineManager] Fast2SMS init failed: {e}")
+            
+        try:
+            if os.environ.get("GREEN_API_INSTANCE_ID") and os.environ.get("GREEN_API_TOKEN"):
+                providers.append(GreenAPIProvider())
+        except Exception as e:
+            print(f"[PipelineManager] Green API init failed: {e}")
+            
+        if not providers:
+            print("[PipelineManager] No valid SMS/WhatsApp credentials found — alerts disabled")
             return None
+            
+        return CompositeProvider(providers)
 
     @staticmethod
     def _try_load_cnn_hook() -> Optional[CNNInferenceHook]:
 
-        if not CNN_CHECKPOINT_PATH.exists():
+        if not CNN_MODEL_PATH.exists():
             return None
-        from detection.cnn_finetune import load_checkpoint
+        
         try:
-            model, _label_to_idx = load_checkpoint(str(CNN_CHECKPOINT_PATH))
+            import tensorflow as tf
+            model = tf.keras.models.load_model(str(CNN_MODEL_PATH))
+            print(f"[PipelineManager] Loaded Keras CNN from {CNN_MODEL_PATH}")
         except Exception as e:
-
-            print(f"[PipelineManager] could not load CNN checkpoint at "
-                  f"{CNN_CHECKPOINT_PATH}: {e} — running classical-only")
+            print(f"[PipelineManager] could not load CNN model at "
+                  f"{CNN_MODEL_PATH}: {e} — running classical-only")
             return None
-        return CNNInferenceHook(model, preprocess_fn=_preprocess)
+            
+        return CNNInferenceHook(model)
 
     def start(self):
         for node in self.nodes_config:

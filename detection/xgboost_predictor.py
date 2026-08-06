@@ -12,43 +12,47 @@ from detection.tamper_signal_evaluator import TamperEvaluation
 
 log = logging.getLogger(__name__)
 
+import pickle
+import warnings
+
 _MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
-_UBJ_PATH = _MODELS_DIR / "tamperguard_classifier.ubj"
-_SO_PATH = _MODELS_DIR / "tamperguard_classifier.so"
+_JSON_PATH = _MODELS_DIR / "tamperguard_xgboost.json"
+_SCALER_PATH = _MODELS_DIR / "tamperguard_scaler.pkl"
+_LABEL_MAP_PATH = _MODELS_DIR / "tamperguard_label_map.pkl"
 
 MIN_REPORT_PROBABILITY = 0.40
 
 class XGBoostPredictor:
 
-    def __init__(self, _backend: str, _model):
-        self._backend = _backend
+    def __init__(self, _model, _scaler, _labels):
+        self._backend = "xgboost"
         self._model = _model
-        self._labels = [IDX_TO_LABEL[i] for i in sorted(IDX_TO_LABEL)]
+        self._scaler = _scaler
+        self._labels = _labels
 
     @classmethod
     def load(cls) -> Optional["XGBoostPredictor"]:
+        try:
+            import xgboost as xgb
+            model = xgb.XGBClassifier()
+            model.load_model(str(_JSON_PATH))
+            
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=UserWarning)
+                with open(str(_SCALER_PATH), "rb") as f:
+                    scaler = pickle.load(f)
 
-        if _SO_PATH.exists():
-            try:
-                import tl2cgen
-                predictor = tl2cgen.Predictor(str(_SO_PATH))
-                log.info("XGBoostPredictor: loaded TL2cgen binary %s", _SO_PATH)
-                return cls("tl2cgen", predictor)
-            except Exception as e:
-                log.warning("TL2cgen load failed (%s) — falling back to XGBoost Python", e)
 
-        if _UBJ_PATH.exists():
-            try:
-                import xgboost as xgb
-                model = xgb.XGBClassifier()
-                model.load_model(str(_UBJ_PATH))
-                log.info("XGBoostPredictor: loaded XGBoost model %s", _UBJ_PATH)
-                return cls("xgboost", model)
-            except Exception as e:
-                log.warning("XGBoost load failed (%s) — CLASSICAL_ONLY mode", e)
-
-        log.info("XGBoostPredictor: no model file found — running in CLASSICAL_ONLY mode")
-        return None
+            with open(str(_LABEL_MAP_PATH), "rb") as f:
+                label_map = pickle.load(f)
+                
+            labels = [label_map[i] for i in sorted(label_map)]
+            
+            log.info("XGBoostPredictor: loaded XGBoost JSON model and scaler")
+            return cls(model, scaler, labels)
+        except Exception as e:
+            log.warning("XGBoost load failed (%s) — CLASSICAL_ONLY mode", e)
+            return None
 
     def predict_proba(
         self,
@@ -57,7 +61,7 @@ class XGBoostPredictor:
 
         try:
             vec = extract(evaluation).reshape(1, N_FEATURES)
-            return self._run(vec)
+            return self.predict_proba_vector(vec)
         except Exception as e:
             log.warning("XGBoostPredictor.predict_proba failed: %s", e)
             return None
@@ -76,13 +80,17 @@ class XGBoostPredictor:
             return None
 
     def _run(self, vec: np.ndarray) -> dict[str, float]:
-        if self._backend == "tl2cgen":
-            import tl2cgen
-            dmat = tl2cgen.DMatrix(vec)
-            raw = self._model.predict(dmat)
-            proba = raw[0].tolist()
-        else:
-            proba = self._model.predict_proba(vec)[0].tolist()
+        # The trained model expects 8 features, but the live extractor provides 15.
+        # Subset to the 8 exact features: edr, laplacian, hist, fov_match, fov_skips, 
+        # fssm_fg, fssm_bg, fov_trig.
+        subset_vec = vec[:, [0, 1, 2, 3, 4, 9, 10, 7]]
+        
+        # Suppress scikit-learn scaler warnings about missing feature names
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            scaled_vec = self._scaler.transform(subset_vec)
+            
+        proba = self._model.predict_proba(scaled_vec)[0].tolist()
 
         n = len(self._labels)
         while len(proba) < n:

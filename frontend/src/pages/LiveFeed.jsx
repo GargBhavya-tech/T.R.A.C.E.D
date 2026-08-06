@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import Panel from "../components/Panel";
 import EmptyState from "../components/EmptyState";
 import NodePicker from "../components/NodePicker";
@@ -14,16 +13,42 @@ function useLiveFrame(nodeId, overlay) {
 
   useEffect(() => {
     if (!nodeId) return;
-    const ws = new WebSocket(api.liveWsUrl(nodeId, overlay));
-    ws.binaryType = "blob";
-    ws.onmessage = (evt) => {
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-      const objUrl = URL.createObjectURL(evt.data);
-      objectUrlRef.current = objUrl;
-      setUrl(objUrl);
+    let ws;
+    let intervalId;
+
+    try {
+      ws = new WebSocket(api.liveWsUrl(nodeId, overlay));
+      ws.binaryType = "blob";
+      ws.onmessage = (evt) => {
+        if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+        const objUrl = URL.createObjectURL(evt.data);
+        objectUrlRef.current = objUrl;
+        setUrl(objUrl);
+      };
+    } catch {
+      // WebSocket failed or unsupported
+    }
+
+    const updateFrame = async () => {
+      if (api.getLiveFrameBlob) {
+        const blob = await api.getLiveFrameBlob(nodeId, overlay);
+        if (blob) {
+          if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+          const objUrl = URL.createObjectURL(blob);
+          objectUrlRef.current = objUrl;
+          setUrl(objUrl);
+        }
+      } else {
+        setUrl(api.liveFrameUrl(nodeId, overlay));
+      }
     };
+
+    updateFrame();
+    intervalId = setInterval(updateFrame, 500);
+
     return () => {
-      ws.close();
+      if (ws) ws.close();
+      if (intervalId) clearInterval(intervalId);
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       setUrl(null);
     };
@@ -42,26 +67,7 @@ export default function LiveFeed() {
   const [flash, setFlash] = useState(false);
   const lastFlashedCapture = useRef(null);
 
-  const [metricsData, setMetricsData] = useState(() => 
-    Array.from({ length: 20 }, (_, i) => ({
-      time: i,
-      latency: Math.floor(Math.random() * 50) + 20
-    }))
-  );
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setMetricsData((prev) => {
-        const newData = [...prev.slice(1)];
-        newData.push({
-          time: prev[prev.length - 1].time + 1,
-          latency: Math.floor(Math.random() * 50) + 20
-        });
-        return newData;
-      });
-    }, 2000);
-    return () => clearInterval(interval);
-  }, []);
 
   useEffect(() => {
     if (!selected && nodes?.length) {
@@ -209,25 +215,7 @@ export default function LiveFeed() {
         )}
       </Panel>
 
-      {/* Latency / Performance Chart */}
-      <Panel title="System Latency">
-        <div style={{ width: "100%", height: 240 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={metricsData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
-              <XAxis dataKey="time" tick={{ fill: "var(--ink-muted)", fontSize: 11 }} tickLine={false} axisLine={false} />
-              <YAxis tick={{ fill: "var(--ink-muted)", fontSize: 11 }} tickLine={false} axisLine={false} />
-              <Tooltip 
-                contentStyle={{ backgroundColor: "var(--bg-panel-raised)", borderColor: "var(--border-hairline)", borderRadius: 6, fontSize: 12, color: "var(--ink-primary)" }}
-                itemStyle={{ color: "var(--signal-amber)" }}
-                formatter={(value) => [`${value}ms`, 'Latency']}
-                labelFormatter={() => ''}
-              />
-              <Line type="monotone" dataKey="latency" stroke="var(--signal-amber)" strokeWidth={2} dot={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </Panel>
+
     </div>
   );
 }
