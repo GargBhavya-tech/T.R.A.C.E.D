@@ -1,0 +1,200 @@
+@import "./tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  margin: 0;
+}
+
+code,
+.mono {
+  font-family: var(--font-mono);
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal-amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---- Signature: signal-degradation scanline effect --------------------
+   Applied narrowly (Live Feed frame border, node/status pulses) so
+   escalating tamper severity reads as literal signal noise, not just a
+   color swap. Intensity scales with the tier class applied alongside. */
+@keyframes scan-drift {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 0 40px;
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.signal-noise-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.035) 0px,
+    rgba(255, 255, 255, 0.035) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  animation: scan-drift 1.2s linear infinite;
+  mix-blend-mode: overlay;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.tier-warning .signal-noise-overlay {
+  opacity: 0.5;
+}
+
+.tier-critical .signal-noise-overlay {
+  opacity: 1;
+}
+
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+/* Scrollbar — thin, quiet, matches the console feel */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--bg-panel-raised);
+  border-radius: 6px;
+}
+
+.sidebar-link {
+  transition: all 0.2s ease;
+}
+
+.sidebar-link:hover:not(.active) {
+  background: var(--bg-panel-raised) !important;
+  color: var(--ink-primary) !important;
+  transform: translateX(4px);
+}
+
+.panel-card {
+  transition: all 0.3s ease;
+}
+
+.panel-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.app-grid {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  grid-template-rows: var(--topbar-height) 1fr;
+  height: 100%;
+}
+
+.app-topbar {
+  grid-column: 1 / -1;
+}
+
+.app-sidebar {
+  grid-column: 1 / 2;
+  overflow-y: auto;
+}
+
+.app-main {
+  grid-column: 2 / 3;
+  overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+  .app-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: var(--topbar-height) auto 1fr;
+  }
+  
+  .app-sidebar {
+    grid-column: 1 / -1;
+    width: 100% !important;
+    flex-direction: row !important;
+    overflow-x: auto;
+    padding: var(--space-2) !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  
+  .app-sidebar > a {
+    white-space: nowrap;
+  }
+  
+  .app-main {
+    grid-column: 1 / -1;
+  }
+}
+

@@ -1,0 +1,50 @@
+:root {
+  /* Surfaces — cool near-black, not pure black, three steps of depth */
+  --bg-void: #0a0d12;
+  --bg-panel: #12161d;
+  --bg-panel-raised: #1a1f29;
+  --border-hairline: #232a36;
+
+  /* Text */
+  --ink-primary: #e4e7ec;
+  --ink-muted: #7a8496;
+  --ink-faint: #4a5262;
+
+  /* The system accent — amber, phosphor/analog-CCTV-monitor language.
+     Used for "this UI is live/active": focus rings, nav highlights,
+     the live-indicator dot. NOT a severity color. */
+  --signal-amber: #e8a33d;
+  --signal-amber-dim: #6b5326;
+
+  /* Severity tiers — the ONLY place these three colors mean anything.
+     Kept a distinct family from --signal-amber above so "the system is
+     on" and "this node is in trouble" never look like the same thing. */
+  --tier-normal: #4fd1c5;
+  --tier-normal-dim: #1f3d3a;
+  --tier-warning: #f2a93b;
+  --tier-warning-dim: #4a3a1c;
+  --tier-critical: #ff4d4d;
+  --tier-critical-dim: #4a2020;
+  --tier-offline: #4a5262;
+
+  /* Type */
+  --font-sans: "Inter", sans-serif;
+  --font-display: "Inter", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  --font-body: "Inter", sans-serif;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+
+  --sidebar-width: 232px;
+  --topbar-height: 56px;
+}

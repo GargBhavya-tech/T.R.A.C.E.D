@@ -1,0 +1,8 @@
+{
+  "name": "T.R.A.C.E.D",
+  "description": "Autonomous Video Monitoring & Intelligent Mitigation",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
