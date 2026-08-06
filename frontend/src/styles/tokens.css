@@ -28,8 +28,12 @@
   --tier-offline: #4a5262;
 
   /* Type */
+<<<<<<< HEAD
   --font-sans: "Inter", sans-serif;
   --font-display: "Inter", sans-serif;
+=======
+  --font-display: "Space Grotesk", sans-serif;
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
   --font-mono: "IBM Plex Mono", monospace;
   --font-body: "Inter", sans-serif;
 

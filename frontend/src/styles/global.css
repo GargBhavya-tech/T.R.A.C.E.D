@@ -4,10 +4,13 @@
   box-sizing: border-box;
 }
 
+<<<<<<< HEAD
 html {
   scroll-behavior: smooth;
 }
 
+=======
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
 html,
 body,
 #root {
@@ -131,6 +134,7 @@ button {
   background: var(--bg-panel-raised);
   border-radius: 6px;
 }
+<<<<<<< HEAD
 
 .sidebar-link {
   transition: all 0.2s ease;
@@ -198,3 +202,5 @@ button {
   }
 }
 
+=======
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566

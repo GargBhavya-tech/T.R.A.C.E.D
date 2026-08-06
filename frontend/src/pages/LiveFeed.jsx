@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+<<<<<<< HEAD
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+=======
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
 import Panel from "../components/Panel";
 import EmptyState from "../components/EmptyState";
 import NodePicker from "../components/NodePicker";
@@ -42,6 +45,7 @@ export default function LiveFeed() {
   const [flash, setFlash] = useState(false);
   const lastFlashedCapture = useRef(null);
 
+<<<<<<< HEAD
   const [metricsData, setMetricsData] = useState(() => 
     Array.from({ length: 20 }, (_, i) => ({
       time: i,
@@ -63,6 +67,8 @@ export default function LiveFeed() {
     return () => clearInterval(interval);
   }, []);
 
+=======
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
   useEffect(() => {
     if (!selected && nodes?.length) {
       const firstOnline = nodes.find((n) => n.online) || nodes[0];
@@ -96,10 +102,16 @@ export default function LiveFeed() {
   }, [node?.last_evidence_capture_at]);
 
   return (
+<<<<<<< HEAD
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
       <Panel eyebrow="Bible v6" title="Live Feed">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
 
+=======
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+      <Panel eyebrow="Bible v6" title="Live Feed">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "var(--space-3)" }}>
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
           <NodePicker nodes={nodes} selected={selected} onSelect={setSelected} />
           <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
             {/* Zero-DCE++ status indicator */}
@@ -129,7 +141,11 @@ export default function LiveFeed() {
         </div>
       </Panel>
 
+<<<<<<< HEAD
       <Panel title={selected ? `${selected} — ${TIER_LABEL[tier]}` : "No node selected"}>
+=======
+      <Panel title={selected ? `${selected} — ${TIER_LABEL[tier]}` : "No node selected"} style={{ maxWidth: 760 }}>
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
         {!node && <EmptyState>Waiting for node list from the backend…</EmptyState>}
 
         {node && !node.online && (
@@ -157,7 +173,11 @@ export default function LiveFeed() {
               boxShadow: flash ? "0 0 24px var(--signal-amber)" : "none",
               transition: "box-shadow 0.15s, border-color 0.15s",
               aspectRatio: "4 / 3",
+<<<<<<< HEAD
               width: "100%",
+=======
+              maxWidth: 720,
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
               background: "#000",
               display: "flex",
               alignItems: "center",
@@ -208,6 +228,7 @@ export default function LiveFeed() {
           </div>
         )}
       </Panel>
+<<<<<<< HEAD
 
       {/* Latency / Performance Chart */}
       <Panel title="System Latency">
@@ -228,6 +249,8 @@ export default function LiveFeed() {
           </ResponsiveContainer>
         </div>
       </Panel>
+=======
+>>>>>>> ba52db59a9e373c8edb5144296e6009ce3343566
     </div>
   );
 }
