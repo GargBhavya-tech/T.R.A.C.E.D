@@ -25,3 +25,4 @@ frontend/src/T.R.A.C.E.D_Bible_v6.md
 
 .pytest_cache
 venv
+package_lock.json
