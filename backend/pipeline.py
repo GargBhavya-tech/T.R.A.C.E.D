@@ -103,6 +103,7 @@ class NodePipeline(threading.Thread):
         self.zone_set = load_zone_set(node_id)
         self._reload_zones = threading.Event()
         self._seen_transitions: set = set()
+        self._seen_transitions_order: list = []
 
         EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
         self.evidence = EvidenceCapture(output_dir=str(EVIDENCE_DIR))
@@ -126,7 +127,21 @@ class NodePipeline(threading.Thread):
             return None
 
     def run(self):
-        cap = self._open_capture()
+        retry_delay = 5.0
+        max_delay = 60.0
+
+        cap = None
+        while not self._stop_event.is_set():
+            cap = self._open_capture()
+            if cap is not None:
+                retry_delay = 5.0
+                break
+            if self.source_type != "rtsp":
+                return
+            import time as _time
+            _time.sleep(retry_delay)
+            retry_delay = min(retry_delay * 2, max_delay)
+
         if cap is None:
             return
 
@@ -151,7 +166,15 @@ class NodePipeline(threading.Thread):
                     continue
                 else:
                     self.stores.node_status.set(self.node_id, state="OFFLINE", online=False, error="webcam read failed")
-                    return
+                    cap.release()
+                    import time as _time
+                    _time.sleep(retry_delay)
+                    retry_delay = min(retry_delay * 2, max_delay)
+                    cap = self._open_capture()
+                    if cap is None:
+                        continue
+                    retry_delay = 5.0
+                    continue
 
             self.evidence.observe(frame.image)
 
@@ -184,11 +207,6 @@ class NodePipeline(threading.Thread):
             ):
                 zoned_bg = self._build_zoned_bg()
 
-                self.stores.node_status.set(
-                    self.node_id, state=new_state.value, online=True,
-                    last_evidence_capture_at=last_evidence_capture_at,
-                )
-
             last_evidence_capture_at = None
             if prev_state != new_state and new_state.value in _CONFIRMED_STATES and evaluation.triggered:
                 last_evidence_capture_at = self._record_confirmed_event(
@@ -218,10 +236,14 @@ class NodePipeline(threading.Thread):
 
     def _flush_new_transitions(self, machine: TamperStateMachine):
 
-        for t in machine.history[-2:]:
+        for t in machine.history:
             key = (t.frame_index, t.timestamp, t.to_state.value)
             if key not in self._seen_transitions:
                 self._seen_transitions.add(key)
+                self._seen_transitions_order.append(key)
+                if len(self._seen_transitions_order) > 10_000:
+                    evicted = self._seen_transitions_order.pop(0)
+                    self._seen_transitions.discard(evicted)
                 self.stores.timelines.append(self.node_id, {
                     "frame_index": t.frame_index, "timestamp": t.timestamp,
                     "from_state": t.from_state.value, "to_state": t.to_state.value,
@@ -447,10 +469,32 @@ class PipelineManager:
             self.pipelines[node["node_id"]] = pipeline
             pipeline.start()
         self.correlator.start()
+        self._watchdog = threading.Thread(target=self._watchdog_loop, daemon=True, name="pipeline-watchdog")
+        self._watchdog.start()
+
+    def _watchdog_loop(self):
+        while True:
+            time.sleep(10)
+            for node in self.nodes_config:
+                node_id = node["node_id"]
+                pipeline = self.pipelines.get(node_id)
+                if pipeline is not None and not pipeline.is_alive():
+                    print(f"[Watchdog] pipeline-{node_id} thread dead — restarting")
+                    new_pipeline = NodePipeline(
+                        node_id=node["node_id"], source_type=node["source_type"],
+                        source=node["source"], config=self.config,
+                        stores=self.stores, audit_log=self.audit_log,
+                        cnn_hook=self.cnn_hook,
+                        sms_provider=self.sms_provider, sms_to_number=self.sms_to_number,
+                    )
+                    self.pipelines[node_id] = new_pipeline
+                    new_pipeline.start()
 
     def stop(self):
         for p in self.pipelines.values():
             p.stop()
+        for p in self.pipelines.values():
+            p.join(timeout=6.0)
         self.correlator.stop()
 
     def reload_zones(self, node_id: str):

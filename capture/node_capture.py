@@ -9,6 +9,8 @@ import numpy as np
 DEFAULT_TARGET_FPS = 4.0
 DEFAULT_DOWNSCALE_HEIGHT = 480
 
+_RTSP_READ_TIMEOUT_MS = 3000
+
 @dataclass
 class Frame:
 
@@ -33,10 +35,16 @@ class NodeCapture:
         self.target_fps = target_fps
         self.downscale_height = downscale_height
 
+        self.is_network_stream = isinstance(source, str) and (
+            source.startswith("rtsp://") or source.startswith("http://")
+        )
+
         self._cap = cv2.VideoCapture(source)
         self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        if self.is_network_stream:
+            self._cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, _RTSP_READ_TIMEOUT_MS)
+            self._cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, _RTSP_READ_TIMEOUT_MS)
 
         self._frame_index = 0
         self._min_interval = 1.0 / target_fps
@@ -45,31 +53,30 @@ class NodeCapture:
         if not self._cap.isOpened():
             raise RuntimeError(
                 f"NodeCapture[{node_id}]: could not open source={source!r}. "
-                "If this is a webcam index, confirm a camera is attached "
-                "(this dev sandbox has none — test file sources here, "
-                "verify webcam sources on your actual demo hardware). "
+                "If this is a webcam index, confirm a camera is attached. "
                 "If it's a file path, confirm the file exists."
             )
 
         native_fps = self.get_native_fps()
         self._skip_count = max(1, round(native_fps / target_fps))
 
-        self.is_network_stream = isinstance(source, str) and (source.startswith("rtsp://") or source.startswith("http://"))
-        self._latest_network_frame = None
-        self._stop_reader = False
-        self._reader_thread = None
+        self._frame_lock = threading.Lock()
+        self._latest_network_frame: Optional[np.ndarray] = None
+        self._stop_reader = threading.Event()
+        self._reader_thread: Optional[threading.Thread] = None
 
         if self.is_network_stream:
-            self._reader_thread = threading.Thread(target=self._reader_loop, daemon=True)
+            self._reader_thread = threading.Thread(
+                target=self._reader_loop, daemon=True, name=f"rtsp-reader-{node_id}"
+            )
             self._reader_thread.start()
 
     def _reader_loop(self):
-        while not self._stop_reader:
+        while not self._stop_reader.is_set():
             ok, img = self._cap.read()
-            if ok:
-                self._latest_network_frame = img
-            else:
-                time.sleep(0.01)
+            if ok and img is not None:
+                with self._frame_lock:
+                    self._latest_network_frame = img.copy()
 
     def is_webcam(self) -> bool:
         return isinstance(self.source, int)
@@ -94,11 +101,13 @@ class NodeCapture:
 
         if self.is_network_stream:
 
-            image = self._latest_network_frame
-            if image is None:
-
-                time.sleep(0.1)
+            with self._frame_lock:
                 image = self._latest_network_frame
+
+            if image is None:
+                time.sleep(0.1)
+                with self._frame_lock:
+                    image = self._latest_network_frame
                 if image is None:
                     return None
         else:
@@ -125,9 +134,10 @@ class NodeCapture:
         return fps if fps and fps > 0 else 30.0
 
     def release(self):
-        self._stop_reader = True
+        self._stop_reader.set()
         if self._reader_thread is not None:
-            self._reader_thread.join(timeout=1.0)
+            join_timeout = (_RTSP_READ_TIMEOUT_MS / 1000.0) + 2.0
+            self._reader_thread.join(timeout=join_timeout)
         self._cap.release()
 
     def __enter__(self):

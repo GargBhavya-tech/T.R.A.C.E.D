@@ -76,6 +76,13 @@ def get_nodes():
         })
     return out
 
+@app.get("/api/health")
+def get_health():
+    dead = [nid for nid, p in manager.pipelines.items() if not p.is_alive()]
+    if dead:
+        raise HTTPException(503, {"status": "degraded", "dead_pipelines": dead})
+    return {"status": "ok", "pipelines": list(manager.pipelines.keys())}
+
 @app.get("/api/live/{node_id}/frame.jpg")
 def get_latest_frame(node_id: str, overlay: bool = False):
     jpeg = manager.stores.frames.get(node_id, overlay=overlay)

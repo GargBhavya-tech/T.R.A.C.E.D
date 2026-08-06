@@ -18,6 +18,17 @@ FRAME_GENERATORS = {
     "defocus": _defocused_frame,
 }
 
+SYNTHETIC_CLIPS = [
+    {"tamper_type": "none",      "split": "tuning", "n": 6},
+    {"tamper_type": "none",      "split": "eval",   "n": 2},
+    {"tamper_type": "occlusion", "split": "tuning", "n": 6},
+    {"tamper_type": "occlusion", "split": "eval",   "n": 2},
+    {"tamper_type": "defocus",   "split": "tuning", "n": 6},
+    {"tamper_type": "defocus",   "split": "eval",   "n": 2},
+]
+
+CSV_FIELDS = ["clip_path", "label", "tamper_type", "split", "source"]
+
 def _write_clip(out_path: Path, frame_fn, seed: int, seconds: float = 1.0, fps: int = 10, size=(320, 240)):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
@@ -30,20 +41,40 @@ def _write_clip(out_path: Path, frame_fn, seed: int, seconds: float = 1.0, fps: 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", default="data/cnn_manifest.csv")
+    parser.add_argument("--clips-dir", default="data/synthetic_clips")
     args = parser.parse_args()
 
     manifest_path = Path(args.manifest)
-    root = manifest_path.resolve().parent.parent
+    clips_dir = Path(args.clips_dir)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    clips_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(manifest_path, newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = []
+    clip_index = 0
+    for spec in SYNTHETIC_CLIPS:
+        tamper_type = spec["tamper_type"]
+        split = spec["split"]
+        label = "no_tamper" if tamper_type == "none" else "tamper"
+        frame_fn = FRAME_GENERATORS[tamper_type]
+        for _ in range(spec["n"]):
+            filename = f"clip_{clip_index:03d}.mp4"
+            rel_path = clips_dir / filename
+            _write_clip(rel_path, frame_fn, seed=1000 + clip_index)
+            rows.append({
+                "clip_path": str(rel_path),
+                "label": label,
+                "tamper_type": tamper_type,
+                "split": split,
+                "source": "synthetic",
+            })
+            clip_index += 1
 
-    for i, row in enumerate(rows):
-        clip_path = root / row["clip_path"]
-        frame_fn = FRAME_GENERATORS[row["tamper_type"]]
-        _write_clip(clip_path, frame_fn, seed=1000 + i)
+    with open(manifest_path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
 
-    print(f"Wrote {len(rows)} synthetic clips referenced by {args.manifest}")
+    print(f"Wrote {len(rows)} synthetic clips -> {manifest_path}")
 
 if __name__ == "__main__":
     main()
