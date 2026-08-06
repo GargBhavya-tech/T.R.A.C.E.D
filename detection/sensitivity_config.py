@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 class SensitivityConfig:
 
     edr_threshold: float = 0.2540
-    laplacian_threshold: float = 7731.07
+    laplacian_threshold: float = 0.0
     histogram_confirm_threshold: float = 0.70
 
     image_settings_dev_threshold: float = 0.30

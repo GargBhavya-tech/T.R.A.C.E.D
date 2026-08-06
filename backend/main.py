@@ -6,6 +6,9 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
+load_dotenv()
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -23,6 +26,11 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+        "http://localhost:3002",
+        "http://127.0.0.1:3002",
+        "*"
     ],
     allow_methods=["*"],
     allow_headers=["*"],
@@ -102,7 +110,7 @@ async def ws_live_feed(websocket: WebSocket, node_id: str):
                 await websocket.send_bytes(jpeg)
                 last_sent = jpeg
             await asyncio.sleep(0.1)
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
 
 class ZonePayload(BaseModel):
