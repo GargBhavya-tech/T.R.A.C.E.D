@@ -1,705 +1,180 @@
-# TamperGuard — Phase 0 through 8 + CNN real-data update (Tickets #1-#55, complete)
+# T.R.A.C.E.D — Tamper Response, Anomaly Correlation, and Escalation Dashboard
 
-Built against `TamperGuard_Build_Map_Detailed.md` + `TamperGuard_Project_Bible_v3.md`.
-This package covers **Phase 0: Foundations** (#1-#8), **Phase 1:
-Background Modeling + Zone Masking / Layer 1** (#9-#12), **Phase 2:
-Tamper Signal Detection Core / Layer 2** (#13-#19), **Phase 3: Temporal
-Confirmation & Severity / Layer 4** (#20-#24), **Phase 4: Maintenance
-vs. Security Split / Layer 5** (#25-#27), **Phase 5: Imminent Tamper
-Warning / Layer 3, experimental** (#28-#31), **Phase 6: Multi-Node
-Correlation / Layer 6** (#32-#36), **Phase 7: Explainability &
-Alerting / Layer 7** (#37-#46), and **Phase 8: Dashboard** (#47-#55) —
-**built as a React + FastAPI app instead of Streamlit**, per an explicit
-request; see `docs/react_dashboard.md` for that architecture and a
-per-pane honesty breakdown. On top of that, Phase 7's CNN training data
-problem (UHCTD unreachable) has a real fix — see "Real CNN training
-data" below. The proof/demo phase (#56+) is not started; that's next.
+T.R.A.C.E.D is an autonomous, multi-layered video monitoring, tamper-detection, and alerting system. Designed for IP security cameras, it runs entirely locally on CPU resources to identify, classify, and mitigate deliberate tampering (occlusion, defocus, field-of-view modification) and environmental settings drift (exposure changes, brightness, and contrast modifications).
 
-**⚠️ This README was significantly out of date until this pass** — the
-Phase 5/6/7 code (40+ files, tickets #28-#46) had been merged into the
-repo without the README, status table, or "Next up" section ever being
-updated to reflect it. Fixed as part of this review; see the "Reviewed
-by Claude, Phase 5-7 pass" section below for what else that review
-caught.
-
-## What's in here and what each ticket proves
-
-| # | Ticket | Where | Proven by |
-|---|---|---|---|
-| 1 | Environment & Repo Setup | repo skeleton, `requirements.txt`, `dashboard/app.py` | `pip install`, blank Streamlit app returns HTTP 200 |
-| 2 | Compute & Hardware Confirmation | `scripts/hardware_check.py` | writes `data/hardware_report.json`; ran clean against a file source, gracefully reports when no camera is attached |
-| 3 | UHCTD Dataset Acquisition | `scripts/acquire_uhctd.py` | verification logic tested against a mock labeled-folder dataset; `--clone-devkit` auto-fetches the companion GitHub code; **the actual video zips require your manual download** (see below) |
-| 4 | UHCTD Labeled Subset Preparation | `scripts/prepare_labeled_subset.py` | tested against a mock dataset — folder-name labels map correctly, tuning/evaluation split is assigned once and CSV-recorded, cross-run split conflicts are rejected |
-| 5 | Multi-Node Demo Setup Decision | `data/node_config.json`, `docs/ticket_05_node_decision.md`, `scripts/validate_node_config.py` | validator confirms 3 nodes / 2 clusters, all required fields present |
-| 6 | Single-Node Video Capture Abstraction | `capture/node_capture.py` | `tests/test_node_capture.py` — file source real, webcam source mocked (this sandbox has no camera) |
-| 7 | Frame Downscale + Rate Limiting | `capture/node_capture.py` (`target_fps`, `downscale_height` args) | `test_measured_output_fps_within_target_range` — a real 60-second run measured 3.99 FPS against a 4.0 target, not the clip's native 20 FPS |
-| 8 | Multi-Node Orchestration | `capture/orchestrator.py` | a real 2-minute run of all 3 configured nodes: the webcam node failed cleanly (no camera in this sandbox) without taking down the 2 file nodes, which ran the full 120s at ~4 FPS each; CPU stayed flat (front-half 6.1% vs back-half 6.0%, no unbounded climb) |
-| 9 | MOG2 Background Subtractor Integration | `detection/background_model.py` | `tests/test_background_model.py` — a passing object spikes foreground_ratio ~300x above baseline, then falls back to within 10% of baseline once it's gone (not stuck elevated, unlike naive frame-differencing) |
-| 10 | Zone Mask Data Structure | `detection/zone_mask.py` | `tests/test_zone_mask.py` — zones defined in code, saved to JSON, reloaded, and round-trip exactly; polygon rasterization correctly marks inside vs outside points |
-| 11 | Zone Editor Drawing Tool (Backend Logic) | `detection/zone_editor.py` | `tests/test_zone_editor.py` — simulated click sequences and click-drag box gestures both produce the expected `Zone`, with no UI framework dependency |
-| 12 | Zone Mask Application to Foreground Signal | `detection/zoned_background_model.py` | `tests/test_zoned_background_model.py` — a jittering object zoned out produces **exactly zero** foreground signal in that region on every frame, while the identical unzoned clip still registers it |
-| 13 | Sobel EDR Calculation Module | `detection/edr.py` | `tests/test_edr.py` — EDR drops from 0.80 avg to exactly 0.0 when a synthetic "lens cover" clip goes into its covered phase, every frame, not just on average |
-| 14 | EDR Threshold Tuning | `detection/threshold_tuning.py`, `scripts/tune_edr_threshold.py` | mechanism validated end-to-end against a synthetic labeled dataset (100% tuning accuracy, 0 FP/FN held-out) — **real UHCTD tuning still owed**, see `docs/ticket_14_16_tuning_status.md` |
-| 15 | Laplacian Variance Calculation Module | `detection/laplacian.py` | `tests/test_laplacian.py` — variance collapses from ~25,112 avg to ~4.4 avg (>99.9%) when a synthetic clip goes from sharp to Gaussian-blurred, every frame |
-| 16 | Laplacian Threshold Tuning | `detection/threshold_tuning.py`, `scripts/tune_laplacian_threshold.py` | same mechanism/caveat as #14 — see `docs/ticket_14_16_tuning_status.md` |
-| 17 | Histogram Intersection Module | `detection/histogram.py` | `tests/test_histogram.py` — intersection dips sharply (>15% below steady-state) at a lighting-change transition frame |
-| 18 | Histogram Confirming-Signal Logic | `detection/tamper_signal_evaluator.py` | `tests/test_tamper_signal_evaluator.py` — a pure lighting-change clip **never** fires an event even though histogram shifts; a real occlusion clip triggers on EDR alone and gets a confidence boost from histogram at the transition |
-| 19 | Sensitivity Parameter Store | `detection/sensitivity_config.py` | `tests/test_sensitivity_config.py` — threshold changed mid-run is visible on the very next read, including under concurrent-write stress |
-| 20 | Debounce / Dwell Timer Core Logic | `state/dwell_timer.py` | `tests/test_dwell_timer.py` — a 0.5s flicker never confirms (even repeated), a sustained 5+s signal confirms at exactly the dwell boundary, not before |
-| 21 | Dual-Counter Fractional Reference Update | `state/reference_tracker.py` | `tests/test_reference_tracker.py` — a 2000-frame simulated slow drift never reads as deviant (reference tracks it), while a sustained real tamper's deviation does NOT shrink over 500 held frames (reference frozen, 0 updates applied, 500 held) |
-| 22 | Confidence Tier Assignment | `state/confidence_tiers.py` | `tests/test_confidence_tiers.py` — a partial/borderline occlusion tiers WARNING, a full lens-cover tiers CRITICAL via either severe deviation or multi-signal agreement, and the two never collapse to the same tier |
-| 23 | Cooldown + Resolved State Transition | `state/tamper_state_machine.py` | `tests/test_tamper_state_machine.py` — a real scripted clip run produces the exact transition sequence CONFIRMED → COOLDOWN → RESOLVED → NORMAL with matching timestamps (18.00s confirm = 13s cover-start + 5s dwell; 25.00s resolve = 21s cover-end + 4s cooldown), no manual reset call anywhere |
-| 24 | Full State Machine Integration Test | same file + test, tying #13-#23 together | same real clip run: a 1s flicker never confirms, a 8s full cover reaches CRITICAL, the machine settles back to NORMAL by the end — checked as one continuous run through the real evaluator + state machine, not mocked signals |
-| 25 | Short-Term Buffer Implementation | `state/signal_buffer.py` (`RollingSignalBuffer`, short window) | `tests/test_signal_buffer_short.py` — a sudden cover produces a single-step jump >0.5 (vs <0.05 for normal noise), and the jump correctly ages out of the window once it's more than `window_seconds` old |
-| 26 | Long-Term Buffer Implementation | `state/signal_buffer.py` (same class, long window) | `tests/test_signal_buffer_long.py` — a gradual 0.6 drift over 180 steps shows a large `net_change` but a tiny `max_single_step_delta`, and is explicitly distinguished from a same-net-change spike (50x smaller single-step jump) |
-| 27 | Drift Comparison + Routing Logic | `state/drift_router.py` | `tests/test_drift_router.py` — #25's sudden-cover scenario routes to SECURITY_ALERT, #26's gradual-drift scenario routes to MAINTENANCE_TICKET, both reproduced identically across 5 repeated runs; zero-rate edge cases don't divide-by-zero |
-| 28 | MediaPipe Landmark Integration | `detection/landmarks.py` | `tests/test_landmarks.py` — 21 landmarks detected on a real (MIT-licensed, attributed in `tests/fixtures/SOURCE.md`) hand photo since this sandbox has no webcam; a hand-free blank frame returns `[]` without crashing |
-| 29 | Proximity/Velocity Heuristic | `detection/proximity_heuristic.py` | `tests/test_proximity_heuristic.py` — a fast hand-to-lens approach scores higher than a slow sideways pass-by; a receding hand shows zero velocity component |
-| 30 | Pre-Warning Flag + FP Logging Hook | `detection/prewarning.py` | every threshold-crossing gets logged unconditionally (true approach or not) — no silent suppression, honoring the Bible's "never hide Layer 3 false positives" requirement |
-| 31 | Best-Available Evidence-Frame Capture | `detection/evidence_capture.py` | never returns None — even an empty frame buffer falls back to a logged black frame rather than skipping capture, per the ticket's explicit anti-pattern warning |
-| 32 | Node Adjacency Configuration | `detection/adjacency.py` | reads #5's real `data/node_config.json` `adjacent_zone` grouping (adapted from the Bible's generic spec to this repo's actual #5 output — documented inline); adjacency is queryable per node pair |
-| 33 | Cross-Node Event Matching Logic | `detection/node_correlation.py` | `tests/test_node_correlation.py` — same tamper type + adjacent + within time window matches; non-adjacent or incompatible-type pairs don't |
-| 34 | Shared-Infrastructure Ruling-Out Check | `detection/shared_infra_check.py` | `tests/test_shared_infra_check.py` — a simulated shared outage blocks ruling-out; **found and fixed during this review**: an unmonitored node used to silently default to "healthy," see the review section below |
-| 35 | Escalation Logic (Correlated vs. Coordinated) | `detection/escalation.py` | `tests/test_escalation.py` — shared cause ruled out reaches COORDINATED_SABOTAGE; shared cause present stays at CORRELATED_ANOMALY |
-| 36 | Node Map Data Prep | `detection/node_map_data.py` | `tests/test_node_map_data.py` — a coordinated scenario correctly reflects in both nodes' status and the edge between them; an uninvolved third node stays NORMAL, not a stub |
-| 37 | CNN Training Data Preparation | `detection/cnn_data_prep.py` | `tests/test_cnn_data_prep.py` — dataloader runs end-to-end, correct (3,224,224) tensor shape; **found and fixed during this review**: the referenced synthetic clips weren't shipped, see below |
-| 38 | ResNet18 Fine-Tuning Script | `detection/cnn_finetune.py` | `tests/test_cnn_finetune.py` — training/eval loop mechanics only (honestly scoped: no pretrained weights or real tamper footage available in this sandbox — see the test's own docstring) |
-| 39 | CNN Inference Hook (Confirmed-Event-Only) | `detection/cnn_inference_hook.py` | inference only fires via explicit `notify_confirmed_event()` calls — never per-frame, never a second trigger path |
-| 40 | Grad-CAM Implementation | `detection/gradcam.py` | `tests/test_gradcam.py` — correct hook mechanics, valid-shaped/ranged heatmap + overlay (visual-sanity claim honestly deferred to real fine-tuned weights, same caveat as #38) |
-| 41 | Evidence Frame SHA-256 Hashing | `detection/evidence_hash.py` | `tests/test_evidence_hash.py` — hash changes on any byte-level change to the saved frame |
-| 42 | Append-Only Audit Log | `state/audit_log.py` | `tests/test_audit_log.py` — every transition appears in the log in order, matching the actual event sequence |
-| 43 | Audit Log Integrity Verification | `state/audit_log.py` (`verify()`) | `tests/test_audit_log_integrity.py` — `verify()` is `True` on an untouched log, `False` after manually editing one past entry — a real hash-chain, independently confirmed by reproducing the tamper myself |
-| 44 | Telegram Bot Setup | `alerting/telegram_setup.py` | ready to run on your machine (`api.telegram.org` isn't reachable from this sandbox) — needs your real bot token + chat ID |
-| 45 | Telegram Alert Message Formatting + Sending | `alerting/telegram_alerts.py` | `tests/test_telegram_alerts.py` — caption contains all required fields; message-building/call-sequencing correct against a mocked bot (real delivery honestly deferred, same network caveat as #44) |
-| 46 | Telegram Resolved Follow-Up | `alerting/telegram_alerts.py` (`send_resolved_followup`) | `tests/test_telegram_alerts.py` — alert and resolved messages arrive in the correct order (mock call-order assertion) |
-| 47 | Dashboard App Skeleton | `backend/main.py` + `frontend/src/App.jsx` | React app shell + FastAPI backend, not Streamlit — see `docs/react_dashboard.md` |
-| 48 | Live Feed Pane | `frontend/src/pages/LiveFeed.jsx` | real WebSocket-streamed frames, mask overlay toggle, evidence-capture flash indicator — all verified against a live backend |
-| 49 | Zone Editor Pane | `frontend/src/pages/ZoneEditor.jsx` | click-to-draw polygons save to a real `ZoneSet`; pipeline reloads that node's background model on edit |
-| 50 | Sensitivity Sliders Pane | `frontend/src/pages/SensitivitySliders.jsx` | live-adjustable, writes straight into the shared `SensitivityConfig` every running node reads every frame |
-| 51 | Tamper Timeline Pane | `frontend/src/pages/TamperTimeline.jsx` | real raw EDR/Laplacian/histogram time-series chart + the confirmed-transition list |
-| 52 | Alert Log Pane | `frontend/src/pages/AlertLog.jsx` | the actual on-disk, hash-chained audit log (#42/#43), with a live `verify()` badge — not a re-labeled simpler store |
-| 53 | Node Map Pane | `frontend/src/pages/NodeMap.jsx` | real adjacency + live correlation/escalation results |
-| 54 | Suppression Stats Pane | `frontend/src/pages/SuppressionStats.jsx` | real debounce (#20) + histogram-guard (#18) suppression counts — "how many false alarms we didn't send" |
-| 55 | Metrics Panel Pane | `frontend/src/pages/MetricsPanel.jsx` | current thresholds/frame counts are real; precision/recall/F1/FPR honestly shown as "pending #57", not fabricated |
-
-## ⚠️ Action needed from you before Phase 9
-
-This package was built in a sandboxed environment with **no camera** and
-**no general internet access** (only package registries + GitHub). Things
-only you can do, on your own machine:
-
-1. **Run `scripts/hardware_check.py --source 0` for real**, on your
-   actual demo laptop, to get true FPS/CPU numbers against Bible
-   Section 8's targets (~5 FPS, ~80-150ms/frame, 3-4 concurrent nodes).
-2. **Get UHCTD onto disk.** It's hosted at the University of Houston's
-   Quantitative Imaging Laboratory: http://qil.uh.edu/main/datasets/
-   (fill the click-through agreement form for UHCTD.zip). Then:
-   ```
-   python scripts/acquire_uhctd.py --clone-devkit \
-       --archive <path_to_UHCTD.zip> --dest data/raw/uhctd
-   python scripts/prepare_labeled_subset.py --auto-from-dirs data/raw/uhctd \
-       --eval-fraction 0.2 --out data/labels/clip_manifest.csv
-   ```
-   `--clone-devkit` is safe to run immediately (no manual step needed) —
-   it fetches the dataset's companion GitHub code for a real folder-layout
-   reference while you're waiting on the agreement form.
-   If UHCTD's actual folder names don't match `FOLDER_LABEL_MAP` in
-   `prepare_labeled_subset.py`, extend that dict first (their site lists
-   `normal`, `covered`, `defocussed`, `moved` — already mapped).
-3. **Record your own `lobby.mp4` / `parking.mp4` clips** and place them
-   at `data/raw/own_clips/lobby.mp4` / `parking.mp4` (or point
-   `data/node_config.json` at UHCTD clips instead). Those paths are
-   still just placeholders in `node_config.json` — **no clips exist at
-   them yet**, synthetic or otherwise; nothing in this package has
-   generated real content there. The orchestrator soak test verified in
-   this sandbox exercised `NodeCapture`/`orchestrator` logic against
-   separate, unrelated synthetic fixtures (`data/sample.mp4`,
-   `data/sample_b.mp4`, generated on demand by
-   `scripts/make_synthetic_clip.py`), not against these two paths.
-   (Note: `.gitignore` doesn't currently list `*.mp4`, so generated test
-   clips will accumulate under `data/` across local test runs — harmless,
-   but worth adding if that bothers you.)
-4. **Run the real 2-minute orchestrator soak test on your demo laptop**,
-   with your actual webcam attached and real files at the two paths above:
-   ```
-   python -m capture.orchestrator --config data/node_config.json --duration 120
-   ```
-   The version verified in this sandbox necessarily had all 3 nodes fail
-   (no camera, and the two file paths don't exist yet) — confirm all 3
-   nodes, including the live one, actually run clean on real hardware
-   with real content before relying on this for a demo.
-5. **Re-tune EDR and Laplacian thresholds against real UHCTD once you
-   have it.** Tickets #14/#16 shipped a tuning *mechanism* that's fully
-   tested, but the actual threshold values in
-   `detection/sensitivity_config.py` were only validated against a
-   synthetic demo dataset, not real footage — see
-   `docs/ticket_14_16_tuning_status.md` for the exact commands to re-run
-   once #4's real manifest exists.
-
-Also edit `data/node_config.json` if your real demo laptop/venue setup
-differs from the 3-node / 2-cluster layout drafted in
-`docs/ticket_05_node_decision.md` — then re-run
-`scripts/validate_node_config.py`.
-6. **Run #28's landmark test against your real webcam.** This sandbox
-   has no camera, so #28's test proved MediaPipe's model works at all
-   using a real hand photo instead — it never exercised a live feed.
-   Wave a hand in front of your actual webcam and confirm landmarks
-   track it, per the ticket's literal test step.
-7. **Get a real Telegram bot token and chat ID**, then run
-   `alerting/telegram_setup.py` for real (`api.telegram.org` isn't
-   reachable from this sandbox, so #44-#46 are only mock-verified here).
-8. **Fine-tune the CNN with real pretrained weights and real training
-   data.** `download.pytorch.org` is blocked in every sandbox this has
-   run in, so `detection/cnn_finetune.py` has only ever run with
-   `pretrained=False` against synthetic clips — #38's actual done-when
-   ("val accuracy meaningfully above random chance") and #40's ("heatmap
-   is visually sane") are both unvalidated until this happens on your
-   machine. UHCTD itself turned out unreachable from a real network too
-   (not just sandboxes) — use the Bremen dataset instead, see "Real CNN
-   training data" further down for the exact commands.
-
-## Setup
-
-```bash
-pip install -r requirements.txt --break-system-packages   # or use a venv
-streamlit run dashboard/app.py                              # ticket #1 check
-python scripts/make_synthetic_clip.py --out data/sample.mp4 # test fixture, no camera needed
-python scripts/hardware_check.py --source data/sample.mp4   # ticket #2 dry run
-python scripts/validate_node_config.py                      # ticket #5 check
-python -m pytest tests/ -v                                  # all 122 tests, tickets #6-#46 (~3 min — includes real timed runs + a torch training loop)
-python -m capture.orchestrator --duration 120                # ticket #8's literal 2-min soak test
-```
-
-`mediapipe` and `torch`/`torchvision` are now actually required (Phase
-5 and Phase 7 exercise them for real) — budget real install time for
-both. `torch`'s default PyPI wheel pulls in ~2.7GB of CUDA/nvidia
-packages even for CPU-only use (there's no CPU-only wheel reachable
-from plain PyPI outside `download.pytorch.org`, which most sandboxed
-network allow-lists block) — if you hit a disk-space install failure,
-that's why; `pip cache purge` before retrying usually recovers enough
-room. `python-telegram-bot` is required for #44-#46 but everything
-else runs fine without a real Telegram token (those tests mock the
-bot).
-
-## Repo layout
-
-```
-capture/      # NodeCapture (#6, #7: downscale+rate-limit) and NodeOrchestrator (#8)
-detection/    # Layer 1 (#9-#12), Layer 2 (#13-#19), Layer 3 experimental (#28-#31: landmarks,
-              # proximity heuristic, prewarning, evidence capture), Layer 6 (#32-#36: adjacency,
-              # correlation, shared-infra check, escalation, node map data), Layer 7 CNN/evidence
-              # (#37-#41: cnn_data_prep, cnn_finetune, cnn_inference_hook, gradcam, evidence_hash)
-state/        # Layer 4 (#20-#24), Layer 5 (#25-#27), audit log (#42/#43), SecurityAlert contract
-alerting/     # Telegram bot setup (#44), alert + resolved-followup sending (#45/#46)
-dashboard/    # Streamlit app — blank skeleton only (#1); panes land in Phase 8
-models/       # still empty — ResNet18 is built in-memory by detection/cnn_finetune.py;
-              # no checkpoint file is persisted to disk yet (no ticket has asked for one)
-scripts/      # standalone CLI tools for tickets #2-#5, #14, #16, #37 (prepare_cnn_manifest.py)
-              # + test fixture generators (including make_cnn_demo_clips.py)
-data/         # node_config.json (#5), cnn_manifest.csv (#37); raw/, labels/, and synthetic_clips/
-              # populated once you run UHCTD acquisition / pytest fixtures — not shipped
-tests/        # pytest suite — 122 tests across capture, detection, state, alerting (#6-#46)
-              # tests/fixtures/ holds one real (MIT-licensed, attributed) hand photo for #28
-docs/         # decision/status records — ticket_05_node_decision.md, ticket_14_16_tuning_status.md
-```
-
-## Reviewed by Claude (2026-07-30)
-
-Ran every script for real against this build's environment; tests
-passed, `validate_node_config.py`, `hardware_check.py` (both webcam-absent
-and file-source paths), and `prepare_labeled_subset.py --auto-from-dirs`
-all behaved as the table above claims. Two fixes made to the original
-tickets #1-#6 package:
-- `acquire_uhctd.py`'s docstring cited the wrong lab/URL for UHCTD; fixed
-  to the actual source (QIL, qil.uh.edu) and added `--clone-devkit` to
-  auto-fetch the companion GitHub repo, since GitHub is reachable from a
-  sandboxed build environment even when the dataset host isn't.
-- `prepare_labeled_subset.py` now refuses to `--append` a clip into the
-  manifest with a split that conflicts with its existing row, closing the
-  one gap in the tuning/eval-overlap guarantee that wasn't already covered
-  by construction.
-Everything else — `node_capture.py`, its tests, `hardware_check.py`'s
-graceful no-camera handling, the auto-from-dirs labeling approach, the
-node config/decision doc — was left as-is; it was already solid.
-
-**Tickets #7 and #8, added 2026-07-30:** built directly into
-`NodeCapture` (downscale + wall-clock rate limiting, per the build map's
-instruction not to make this a separate wrapper) and a new
-`capture/orchestrator.py` (threaded, per-node failure isolation so one
-bad node — e.g. a webcam with no camera attached — can't take down the
-others). Both proven with real timed runs, not just unit tests with
-mocked clocks: a genuine 60-second single-node run measuring 3.99 FPS
-against a 4.0 target, and a genuine 2-minute 3-node run showing flat CPU
-and correct failure isolation.
-
-## Phase 1, added 2026-07-30 (tickets #9-#12)
-
-`detection/background_model.py` wraps `cv2.createBackgroundSubtractorMOG2`
-per node (#9) — deliberately NOT frame-differencing, per the Bible's
-explicit warning that differencing is the exact false-positive failure
-mode the whole pitch exists to avoid. `detection/zone_mask.py` (#10) is
-a UI-independent `Zone`/`ZoneSet` data structure with JSON round-trip.
-`detection/zone_editor.py` (#11) converts click/click-drag coordinate
-sequences into a `Zone` — no UI framework dependency, ready for #49 to
-wire a Streamlit canvas on top of later. `detection/zoned_background_model.py`
-(#12) combines #9+#10 so ignore-zone pixels are excluded from both the
-foreground mask AND the foreground-ratio denominator, before any
-downstream Layer 2 math ever sees them.
-
-All four proven with real synthetic clips (not mocked signal): a
-warmup/object/recovery clip for #9, and a fixed-box jittering "flag"
-clip for #12, both generated by new `scripts/make_*_clip.py` utilities.
-
-## Phase 2, added 2026-07-30 (tickets #13-#19)
-
-`detection/edr.py` (#13) computes Sobel gradient-magnitude edge-density
-ratio per frame — deliberately Sobel, not Canny, per the Bible's
-warning that Canny is unstable under wind/sensor noise.
-`detection/laplacian.py` (#15) computes Laplacian variance, the
-standard blur/defocus metric. `detection/histogram.py` (#17) computes
-frame-to-frame grayscale intensity histogram intersection.
-`detection/tamper_signal_evaluator.py` (#18) is where the actual
-guardrail lives: histogram can only boost confidence on top of an
-EDR/Laplacian trigger, never fire alone — verified by literally
-replaying a lighting-change clip and confirming zero events fire.
-`detection/sensitivity_config.py` (#19) is a thread-safe, live-mutable
-threshold store feeding all three signals every frame.
-
-`detection/threshold_tuning.py` (#14/#16) implements the sweep/evaluate
-mechanism both tuning tickets call for, and it's proven end-to-end
-against a synthetic labeled dataset — **but real UHCTD tuning is still
-owed**, see the action-needed section above and
-`docs/ticket_14_16_tuning_status.md`.
-
-## Reviewed by Claude, Phase 1+2 pass (2026-07-30)
-
-Read every detection module against the build map's specific "watch out"
-warnings (no frame-differencing fallback in #9, Sobel not Canny in #13,
-histogram never a standalone trigger in #18) and confirmed each is
-actually honored in the code, not just claimed in a docstring. Ran the
-full 51-test suite for real (~90s, including the two genuinely-timed
-tests inherited from Phase 0). Two real issues found and fixed:
-
-- **`threshold_tuning.py`'s docstring referenced `tests/test_tuning_scripts.py`,
-  which didn't exist** — the two actual CLI scripts (`tune_edr_threshold.py`,
-  `tune_laplacian_threshold.py`) were unexercised by the test suite, only
-  the underlying module functions were. Ran both manually to confirm they
-  work, then added the missing test file for real, invoking each script
-  as a subprocess.
-- **`make_tuning_demo_dataset.py` seeded its RNG from `hash(class_name)`**,
-  which Python randomizes per-process (`PYTHONHASHSEED`) — every run
-  silently produced a different synthetic dataset and different tuned
-  thresholds, so the exact numbers recorded in
-  `docs/ticket_14_16_tuning_status.md` weren't actually reproducible by
-  re-running the documented commands. Fixed to fixed per-class seeds,
-  verified reproducible across two separate process runs, updated the
-  status doc and `sensitivity_config.py`'s defaults to the corrected
-  (now-reproducible) values, and added a regression test.
-
-Everything else — the MOG2/zone/EDR/Laplacian/histogram modules
-themselves, the evaluator's guardrail logic, the sensitivity config's
-thread-safety, and all their tests — was already solid and left as-is.
-
-## Phase 3, added 2026-07-30 (tickets #20-#24)
-
-`state/dwell_timer.py` (#20) requires a raw deviant signal to persist
-3-10s (default 5s) before confirming — a flicker resets to zero
-progress, it doesn't partially bank credit. `state/reference_tracker.py`
-(#21) is the "dual-counter" adaptive baseline: a slow EMA reference per
-signal (EDR, Laplacian) that absorbs legitimate drift when NOT held, and
-is completely frozen (zero updates applied) whenever a candidate/
-confirmed/cooldown state is active, so an active tamper's own abnormal
-values never get folded into "the new normal." `state/confidence_tiers.py`
-(#22) maps confirmed events to WARNING/CRITICAL via either a severe
-single-signal deviation OR multi-signal agreement. `state/tamper_state_machine.py`
-(#23) is where all of this actually runs frame-by-frame: NORMAL →
-CANDIDATE → {WARNING|CRITICAL} → COOLDOWN → RESOLVED → NORMAL, with
-RESOLVED explicitly a one-frame marker (the ticket's "no dead end"
-requirement) rather than a state the machine gets stuck in.
-
-All five tickets proven against one real scripted clip
-(`scripts/make_state_machine_test_clip.py`: normal → 1s flicker →
-normal → 8s full cover → normal), run through the real
-`TamperSignalEvaluator` (not mocked signals) with `now` timestamps
-derived from the clip's own frame-rate timeline. The actual transition
-log from that run:
-```
-t=  6.00s      NORMAL -> CANDIDATE   (deviant frame observed)
-t=  7.00s   CANDIDATE -> NORMAL      (deviance cleared before dwell window elapsed (flicker))
-t= 13.00s      NORMAL -> CANDIDATE   (deviant frame observed)
-t= 18.00s   CANDIDATE -> CRITICAL    (dwell window elapsed, tier=CRITICAL)
-t= 21.00s    CRITICAL -> COOLDOWN    (view returned to normal, entering cooldown)
-t= 25.00s    COOLDOWN -> RESOLVED    (cooldown elapsed with no recurrence)
-t= 25.05s    RESOLVED -> NORMAL      (resolved event handed off, ready for next tamper)
-```
-Every timestamp lines up exactly with the scripted phase boundaries
-(confirm at 18s = 13s cover-start + 5s dwell; resolve at 25s = 21s
-cover-end + 4s cooldown) — this is #24's integration test in full.
-
-## Phase 4, added 2026-07-30 (tickets #25-#27)
-
-`state/signal_buffer.py` (#25/#26) is one `RollingSignalBuffer` class
-used at two window lengths per node/signal — a 3s "short" instance and
-a 180s "long" instance — rather than two separate implementations,
-since the mechanics (evict-by-age, `net_change`, `max_single_step_delta`,
-`rate_of_change`) are identical; only the window length and how it gets
-read differ. `state/drift_router.py` (#27) compares the short buffer's
-rate against the long buffer's rate — not their raw net_change, which
-would be biased by window length alone — and routes to SECURITY_ALERT
-when the recent rate dramatically exceeds the long-run average rate
-(change concentrated recently = sudden), or MAINTENANCE_TICKET when
-they're comparable (change spread evenly = gradual). Both #25's exact
-sudden-cover scenario and #26's exact gradual-drift scenario route
-correctly, reproduced identically across 5 repeated runs each.
-
-Not yet wired into `TamperStateMachine` — #23's state machine still
-only knows CONFIRMED vs not; hooking `DriftRouter`'s decision into a
-confirmed WARNING/CRITICAL event (so the alert payload itself carries
-SECURITY_ALERT/MAINTENANCE_TICKET) is natural follow-up work, not
-covered by #25-27's own ticket scope.
-
-## Phase 5, 6, 7, added by a prior session and reviewed here (2026-08-01)
-
-**Phase 5 (#28-#31, Layer 3 — experimental):** `detection/landmarks.py`
-wraps MediaPipe Hands. Since this sandbox has no webcam, #28's test
-uses a real (not synthetic) hand photo — a synthetic drawn shape can't
-reliably trigger MediaPipe's actual palm-detection model, so a real,
-properly MIT-licensed image (attributed in `tests/fixtures/SOURCE.md`,
-license independently verified during this review) was the right call
-instead. `detection/proximity_heuristic.py` and `detection/prewarning.py`
-correctly keep the pre-warning signal soft (continuous score, not a
-hard trigger) and log every flag unconditionally, per the Bible's
-"never hide Layer 3's false positives" requirement.
-
-**Phase 6 (#32-#36, Layer 6 — correlation):** `detection/adjacency.py`
-correctly adapted the Bible's generic adjacency spec to #5's actual
-`node_config.json` shape (`adjacent_zone` grouping) rather than
-inventing a parallel config format. `detection/node_correlation.py` and
-`detection/escalation.py` implement the require-all-of (adjacency +
-compatible type + time window) matching and the correlated-vs-coordinated
-split correctly.
-
-**Phase 7 (#37-#46, Layer 7 — CNN/evidence/alerting):**
-`detection/cnn_data_prep.py` + `cnn_finetune.py` + `gradcam.py` are
-honestly scoped — both test files' own docstrings correctly flag that
-this sandbox can't download ImageNet-pretrained weights
-(`download.pytorch.org` is blocked) or validate real accuracy/heatmap-
-sanity claims without real UHCTD footage, and test mechanics only,
-not those claims. `detection/cnn_inference_hook.py` correctly gates CNN
-inference behind confirmed events only, never per-frame. Evidence
-integrity (`detection/evidence_hash.py`, `state/audit_log.py`) is a
-real SHA-256 hash chain — I independently reproduced its core claim
-(mutate one past row, `verify()` flips `True`→`False`) rather than
-trusting the test alone. `alerting/telegram_alerts.py` correctly mocks
-`telegram.Bot` since `api.telegram.org` isn't reachable here.
-
-### Reviewed by Claude, Phase 5-7 pass (2026-08-01)
-
-I extracted this merge, installed the full dependency stack for real
-(mediapipe, torch/torchvision — torch's first install attempt actually
-failed from disk space and left a corrupted package that `pip show`
-still reported as installed while it silently failed to import; a
-`--force-reinstall --no-deps` after clearing pip's cache fixed it), and
-ran all 116 tests. Two real bugs found and fixed, plus this README
-itself was badly stale:
-
-1. **`data/synthetic_clips/*.mp4` were never shipped**, even though
-   `data/cnn_manifest.csv` and both CNN test files reference them —
-   `data/synthetic_clips/` shipped as an empty directory. This broke
-   #37/#38's tests on any clean checkout (2 failures, reproduced).
-   Fixed: added `scripts/make_cnn_demo_clips.py` and wired an autouse
-   pytest fixture into both test files, matching this repo's own
-   established convention (every other test-fixture clip in this repo
-   self-generates on a clean checkout) — that convention just wasn't
-   followed here. Verified from a genuinely clean state afterward.
-
-2. **Bigger one — `detection/shared_infra_check.py`'s `HeartbeatMonitor`
-   defaulted an unmonitored node to "healthy."** That meant two nodes
-   nobody had wired heartbeat monitoring for yet would read as "shared
-   cause ruled out," and `escalate()` would label a merely-correlated
-   anomaly `COORDINATED_SABOTAGE` — the most severe, most alarming
-   label — purely from missing data, not from anything actually being
-   checked. That's the literal inverse of this same file's own
-   docstring ("never call it sabotage until shared-infra causes are
-   **actively** ruled out") and of the project's whole
-   don't-cry-wolf premise. I reproduced it directly (confirmed `True`
-   for two completely unregistered node IDs), confirmed no existing
-   test covered that path, and fixed `get_status()` to return `None`
-   for an unmonitored node with `shared_cause_ruled_out()` now treating
-   that as NOT ruled out. Added a regression test; the two pre-existing
-   escalation/node-map tests were unaffected (both already always set
-   real status on both nodes).
-
-3. **This README wasn't updated when Phase 5/6/7 were merged in** —
-   it still said "Phase 0+1+2+3+4, tickets #1-#27 complete" and "Next
-   up: Phase 5" while 40+ new files for tickets #28-#46 sat in the repo
-   undocumented. Rewritten as part of this pass.
-
-One smaller thing fixed in passing: `detection/cnn_inference_hook.py`
-had a comment claiming "Phase 3's real state machine isn't in this
-sandbox" — false, `state/tamper_state_machine.py` is very much present;
-the actual (narrower, correctly-documented-elsewhere) gap is that its
-`Transition` contract doesn't carry a `tamper_type` string yet. Comment
-corrected to point at `state/security_alert.py`'s already-accurate
-explanation instead of repeating the wrong one.
-
-## Phase 8, added 2026-08-01 (tickets #47-#55) — React, not Streamlit
-
-Built as a **React + FastAPI app** instead of Streamlit, per an explicit
-request partway through. Full architecture, per-pane real-vs-stub
-breakdown, and run instructions are in `docs/react_dashboard.md` — not
-duplicated here. Short version: `backend/` wraps the existing
-`detection/`/`state/`/`capture/` modules (nothing in them was changed)
-with a FastAPI layer; `frontend/` is the React app, one page per pane.
-A first pass flagged 4 of the 8 panes as not fully matching their
-literal ticket spec (Live Feed's mask overlay, Timeline's raw signal
-chart, Alert Log's real audit-log wiring, Suppression Stats' actual
-debounce/histogram-guard counts) — all 4 fixed and independently
-verified against a live-running backend, not just re-written; see that
-doc's changelog.
-
-## Real CNN training data, since UHCTD is unreachable (2026-08-02)
-
-UHCTD's host (`qil.uh.edu`) turned out to be unreachable from the
-person's actual network too, not just earlier sandboxes — no mirror
-exists on HuggingFace/Kaggle/Zenodo (checked). Rather than block
-#37/#38 on it indefinitely, `detection/cnn_data_prep.py` and a new
-`scripts/prepare_cnn_manifest.py` now support training on a real
-alternative: **the Bremen outdoor-IoT still-image set** (Attarha,
-Shanmugi, Förster, arXiv:2602.05706 — 1,800 real normal / 600 blurred /
-600 obstructed-lens images from an actual outdoor Raspberry Pi camera
-over 10 days): https://nc.uni-bremen.de/index.php/s/GCsBcswrQf9kBXC
-(citation and exact class breakdown independently verified against the
-paper, not taken on faith).
-
-Three real changes:
-
-1. **`LABEL_TO_IDX` dropped `"reposition"`** (now `{none, occlusion,
-   defocus}`, 3 classes not 4). Neither UHCTD-replacement source labels
-   it, and — more fundamentally — nothing in this repo's classical Layer
-   1/2 (EDR/Laplacian) can detect a repositioned camera, so #39's
-   confirmed-event-only CNN hook could never actually be reached with
-   that class regardless of training data (independently confirmed:
-   `infer_tamper_type_from_evaluation()` only ever returns occlusion or
-   defocus). Updated the two things this touched:
-   `scripts/make_cnn_demo_clips.py`'s frame generators and
-   `data/cnn_manifest.csv`'s demo rows (`test_cnn_inference_hook.py`'s
-   hardcoded `len(probs) == 4` was the one real knock-on break, fixed to
-   3). `state/security_alert.py`'s type comment still said `"reposition"`
-   after this change — also fixed, so the two files agree. If a real
-   reposition detector gets added to Layer 1/2 later, this is exactly
-   where a 4th class comes back.
-
-2. **`cnn_data_prep.py` now accepts plain still images, not just video
-   clips**, dispatched by file extension (`.jpg/.png` -> loaded
-   directly, `.mp4/.avi/.mov` -> mid-clip frame extracted, same as
-   before). This isn't a workaround — #39 already only ever runs
-   inference on a single confirmed-event frame, so a labeled still-image
-   set is exactly the right shape of data for this specific ticket, not
-   a lesser substitute for video.
-
-3. **New `scripts/prepare_cnn_manifest.py`** assembles Bremen images and
-   your own recorded clips into one manifest, but keeps them in
-   **different splits on purpose**: Bremen gets the normal
-   tuning/eval split (does the model learn anything at all), your own
-   clips go into a third `own_camera_check` split that
-   `build_own_camera_check_loader()` reads but that training/tuning
-   never touches (does it generalize to your actual demo camera).
-   Merging these into one split would answer neither question well.
-   Verified end-to-end against synthetic stand-in data (fake Bremen
-   folders + fake own clips): correct class mapping, correct split
-   isolation, and the resulting manifest loads through the real
-   dataloaders with correct `(3, 224, 224)` tensor shapes for both
-   image- and video-sourced rows.
-
-**Action needed from you:** download the Bremen archive from the link
-above (couldn't fetch it from any sandbox — the site's `robots.txt`
-blocks automated access, should be fine in a real browser), extract it,
-then:
-```
-python scripts/prepare_cnn_manifest.py \
-    --bremen-dir /path/to/bremen_extracted \
-    --own-clips-dir data/raw/own_cnn_clips \
-    --out data/cnn_manifest.csv --eval-fraction 0.15
-python detection/cnn_finetune.py   # run locally, not in a network-restricted sandbox —
-                                     # needs download.pytorch.org for real ImageNet weights
-```
-`own-clips-dir` expects `normal/`, `occlusion/`, `defocus/` subfolders
-of your own recorded clips (same convention as #4's
-`prepare_labeled_subset.py`) — optional, but recommended for at least a
-handful of hand-occlusion examples, since Bremen's unattended outdoor
-camera almost certainly has none.
-
-## Reviewed by Claude, deep-research implementation pass (2026-08-02)
-
-Implemented the three concrete items from the deep-research pass on
-UHCTD's synthetic-tamper metric inflation and edge-optimization
-guidance, then found two real bugs while wiring/testing them for real
-(not just unit-testing in isolation — ran actual threads).
-
-**1. Late-fusion logic (`state/cnn_fusion.py`) + wired into
-`backend/pipeline.py`.** The CNN inference hook (#39) existed but was
-never actually called from the live pipeline before this pass — no
-fusion logic existed at all. Now: classical confirmed + CNN agrees ->
-`ALARM` (as before). Classical confirmed + CNN says "none" ->
-`CNN_VETOED` — the alert is suppressed entirely (no evidence capture, no
-audit `ALERT` row, no `stores.alerts` entry), counted honestly via a new
-`cnn_veto_suppressed_count` (`backend/stores.py`, same "false alarm we
-didn't send" pattern as #54's other two counters), and
-`TamperStateMachine.reset_reference_to_current()` (new method) snaps
-the adaptive reference to the current frame so the classical layer
-stops re-firing on the same still-unresolved environmental condition
-every dwell cycle. No CNN loaded yet -> `CLASSICAL_ONLY`, identical to
-pre-fusion behavior — the system stays fully functional with zero
-checkpoint present. `PipelineManager` now auto-loads
-`models/cnn_checkpoint.pt` if it exists and wires the hook into every
-node; falls back to classical-only on load failure rather than crashing
-the backend. Proven end-to-end in `tests/test_backend_pipeline.py`
-(new — this file had zero tests before this pass) via a real
-`NodePipeline` thread against a real lens-cover clip, with a
-deterministic stub CNN forcing each branch: veto suppresses the alert
-and bumps the counter, agreement attaches the predicted class +
-confidence to the stored alert.
-
-**2. MobileNetV3-Small replaces ResNet18** (`detection/cnn_finetune.py`).
-Not primarily a latency fix — #39 only ever runs inference on already-
-confirmed events (a handful of times per session), so ResNet18's ~20ms
-was never the real bottleneck. The actual reason: ~11M params is
-over-provisioned for a 3-class classifier trained on a few hundred/
-thousand real images, part of what made the original UHCTD-only run
-easy to latch onto synthetic-compositing shortcuts. ~2.5M params is a
-closer match to the task and data scale. Added `save_checkpoint`/
-`load_checkpoint` (a checkpoint self-describes the label mapping it was
-trained with — `load_checkpoint` raises clearly on a mismatch rather
-than silently loading stale index assignments) and `gradcam_target_layer()`
-(centralizes the architecture-specific hook point instead of
-hardcoding `model.layer4[-1]` at every call site — updated
-`tests/test_gradcam.py` accordingly).
-
-**3. Four targeted robustness augmentations**, train-split only
-(`detection/cnn_data_prep.py`) — eval/`own_camera_check` stay
-unmodified real data on purpose, since augmenting what you measure
-generalization against just hides the problem: Gaussian/ISO noise (so
-sensor noise ≠ defocus), JPEG block-compression artifacts (so
-H.264/H.265 compression ≠ digital tampering), grayscale conversion on a
-fraction of `none` samples (simulates IR night mode, so monochrome ≠
-occluded), and mild *directional* motion blur on a fraction of `none`
-samples (wind/vibration ≠ real isotropic optical defocus). Each targets
-a specific named false-positive risk from the research, not generic
-"more augmentation." `tests/test_cnn_augmentations.py` (new) checks
-each transform's actual effect, not just that it runs, plus the
-critical guarantee that `build_dataloaders()` only ever sets
-`augment=True` on the training loader.
-
-**Two real bugs found and fixed while wiring/testing the above for
-real** (both via genuine integration tests, not code reading):
-
-- `state/audit_log.py`'s `AuditLog.append()` had a read-then-write race
-  condition. `backend/pipeline.py` shares ONE `AuditLog` across every
-  node's thread — reproduced with 4 threads × 20 concurrent appends
-  (`verify()` came back `False` on a perfectly legitimate log). Exactly
-  the scenario you'd trigger on purpose to demo #35's coordinated-
-  sabotage escalation. Fixed with a lock around the read-compute-write
-  critical section; regression test in `tests/test_audit_log.py`.
-- `backend/pipeline.py`'s `NodePipeline` and `Correlator` both set
-  `self._stop = threading.Event()` — which **shadows
-  `threading.Thread`'s own private `_stop()` method**. Nothing had ever
-  called `.join()` on a `NodePipeline` before `test_backend_pipeline.py`
-  (the first dedicated test for this file), so this had never surfaced:
-  `Thread.join()` internally calls `self._stop()` expecting its own
-  bound method, got the `Event` object instead, `TypeError: 'Event'
-  object is not callable`. Renamed to `self._stop_event` throughout
-  both classes.
-
-## Next up: Phase 9 (tickets #56-#62, Proof & Demo — do not skip)
-
-Ground-truth held-out clip finalization (#56), the real evaluation
-harness — precision/recall/F1/FPR/latency (#57), Layer 3's isolated
-false-positive-rate report kept separate from the core numbers (#58),
-failure-mode documentation across darkness/rain/IR/fisheye/PTZ/crowds
-(#59), two rehearsed live demo runs (#60), a backup recording (#61),
-and the actual pitch narrative (#62). #55's Metrics Panel is
-specifically waiting on #57 — right now it honestly shows "pending"
-rather than fabricated numbers.
-
-Also still outstanding, accumulated across every phase above: real
-UHCTD or Bremen data actually downloaded and used (not just the
-mechanism), real hardware numbers from an actual demo laptop, a real
-Telegram bot token, and a real webcam test for #28's landmark tracking.
+T.R.A.C.E.D replaces simple motion-detection false alarms with a multi-layered analysis pipeline, explainable AI diagnostics (Grad-CAM), cryptographic audit log verification, and immediate alerting via SMS and Telegram.
 
 ---
 
-## Merge note: Phase 5-7 added (tickets #28-#46)
+## System Architecture & Detection Layers
 
-This package originally covered Phases 0-4 (tickets #1-#27). Phases 5-7
-(tickets #28-#46) have been merged in on top, built in a separate sandbox
-session and reconciled against this repo's real APIs. What changed:
+T.R.A.C.E.D organizes its frame-processing pipeline into a set of specialized, modular layers:
 
-### Added, no conflicts
-- `detection/landmarks.py`, `proximity_heuristic.py`, `prewarning.py`,
-  `evidence_capture.py`, `evidence_hash.py` — Phase 5, Layer 3 (MediaPipe
-  imminent-warning heuristic).
-- `detection/cnn_data_prep.py`, `cnn_finetune.py`, `cnn_inference_hook.py`,
-  `gradcam.py` — Phase 7, CNN wake-up classifier + Grad-CAM.
-- `state/audit_log.py` — tickets #42/#43 (append-only, hash-chained audit log).
-- `alerting/telegram_setup.py`, `telegram_alerts.py` — tickets #44-#46.
+```mermaid
+graph TD
+    Frame[Raw Video Frame] --> L0[Layer 0: Low-Light Enhancer <br> Zero-DCE++]
+    L0 --> L1[Layer 1: Background Model & Zone Mask <br> MOG2 Subtractor]
+    L1 --> L2[Layer 2: Classical Signal Evaluator <br> EDR / Laplacian / Histogram]
+    L1 --> L3[Layer 3: Pre-Warning & Proximity <br> MediaPipe Hands]
+    L2 --> L4[Layer 4: State Machine & Cooldown]
+    L2 --> L5[Layer 5: Maintenance vs. Security Split]
+    L3 --> L7[Layer 7: Explainability & Alerting <br> Grad-CAM / SMS / Telegram]
+    L4 --> L6[Layer 6: Multi-Node Correlation]
+    L5 --> L7
+    L6 --> L7
+    L7 --> L8[Layer 8: Web Dashboard <br> React + FastAPI]
+```
 
-### Adapted to fit this repo's real conventions
-- `detection/adjacency.py` (ticket #32) — originally written against a
-  different config shape (`adjacent_to` lists). Rewritten to read this
-  repo's actual `data/node_config.json`, which groups nodes by an
-  `adjacent_zone` string instead — two nodes are adjacent iff they share
-  a zone.
-- `state/security_alert.py` — a minimal `SecurityAlert(node_id,
-  tamper_type, timestamp)` contract that ticket #33's node correlation
-  needs. **Important**: this repo's real pipeline through ticket #27
-  (`TamperEvaluation`, `Transition`, `DriftComparison`) does NOT produce a
-  `tamper_type` classification anywhere — that's exactly what Phase 7's
-  CNN axis is for. Until the CNN is wired into the live per-frame path,
-  `infer_tamper_type_from_evaluation()` in that file derives a stand-in
-  (EDR-triggered -> "occlusion", Laplacian-triggered -> "defocus") as a
-  judgment call, not something specified in the Bible/build map. Revisit
-  this once the CNN is actually live.
-- `detection/node_correlation.py`, `shared_infra_check.py`,
-  `escalation.py`, `node_map_data.py` (tickets #33-#36) — logic unchanged,
-  just consume the adapted `AdjacencyConfig`/`SecurityAlert` above.
+### Layer 0: Low-Light Enhancement (Zero-DCE++)
+- Automatically enhances frames under poor lighting or complete darkness.
+- Runs a lightweight Zero-DCE++ ONNX model (~10k parameters) with optimized execution parameters to prevent latency spikes on CPU-bound devices.
 
-### Dropped (superseded by this repo's real implementations)
-The sandbox build's own `capture/node_capture.py` and
-`capture/orchestrator.py` (a simpler, less complete Phase 0) and their
-matching tests were discarded in favor of this repo's real ones, which
-already do frame-accurate rate limiting via `.grab()`/`.retrieve()`
-skip-counting, per-node failure isolation, and a config-driven
-`NodeOrchestrator`. Nothing from Phase 5-7 depends on the capture layer
-directly, so this was a clean drop.
+### Layer 1: Background Modeling & Zone Masking
+- Employs an adaptive MOG2 background subtractor to segment moving objects without locking onto static background shifts.
+- Integrates polygon-based zone masking, allowing administrators to exclude areas of continuous motion (e.g. fluttering flags) through the interactive UI.
 
-### Known gaps carried over from the original Phase 5-7 build
-- **mediapipe**: this repo already pins `0.10.14` — matches what was
-  confirmed necessary (newer mediapipe drops the legacy `mp.solutions`
-  API entirely and needs a `.task` model file from a blocked host).
-- **torch pretrained weights**: `download.pytorch.org` was unreachable
-  in the sandbox that built Phase 7. CNN training/eval loop and Grad-CAM
-  hook are mechanically tested with `pretrained=False` (random init) —
-  real accuracy/heatmap-sanity validation against `pretrained=True` and
-  actual UHCTD data is still pending, run locally.
-- **Telegram**: `api.telegram.org` was unreachable too. `telegram_setup.py`,
-  `telegram_alerts.py` are tested against a mocked `Bot` — the real
-  "hello world" send (ticket #44's actual test) is still pending, run
-  locally with a real bot token.
-- **Evidence frame format**: originally saved as `.jpg`; a test caught
-  that JPEG's lossy compression can silently absorb a single-pixel edit
-  without changing the file's hash at all, defeating the tamper-evidence
-  guarantee in Bible Section 7. Fixed to save `.png` (lossless) instead —
-  see `tests/test_evidence_hash.py`'s regression-guard test for the
-  writeup.
+### Layer 2: Classical Signal Evaluator
+Calculates three primary computer vision features to identify video stream interference:
+1. **Sobel Edge Density Ratio (EDR):** Detects camera occlusion (e.g., lens covers) by measuring changes in high-frequency edge counts.
+2. **Laplacian Variance:** Computes defocus or lens blurring by assessing the variance of the Laplacian operator across the image plane.
+3. **Histogram Intersection:** Detects lighting and gamma changes by comparing current color distribution to a moving-average baseline.
 
-### Note: video files excluded from this zip
-Per this repo's own `.gitignore` (`*.mp4`), all video clips are excluded
-from the packaged zip, including the sandbox-generated Phase 5-7 CNN test
-clips (`data/synthetic_clips/`) and this repo's own `scripts/make_*.py`
-outputs. Regenerate before running the full test suite:
-- This repo's own clips: run the relevant `scripts/make_*.py` files.
-- Phase 7 CNN test clips: regenerate 8 short synthetic clips at
-  `data/synthetic_clips/clip_000.mp4` .. `clip_007.mp4` (any short OpenCV-
-  written video works — the CNN pipeline tests only check shapes/mechanics,
-  not real tamper content) and keep `data/cnn_manifest.csv` pointing at them.
+### Layer 3: Pre-Warning & Proximity Alerts
+- Detects physical approaches to the camera lens using MediaPipe landmark models.
+- Tracks hand presence, movement speed, and directional velocity toward the camera center, enabling pre-warning alerts before actual tampering occurs.
+
+### Layer 4: State Machine & Cooldown
+- Implements sustain-based timers to debounce transient noise (e.g., a bird passing in front of the lens).
+- Assigns severity tiers (`WARNING` vs. `CRITICAL`) based on signal deviation depth.
+- Automatically handles the cooldown and resolution sequence back to a `NORMAL` state.
+
+### Layer 5: Maintenance vs. Security Split
+- Analyzes rolling signal windows to categorize events.
+- **Sudden Step-Changes** (e.g., immediate blackout) route to `SECURITY_ALERT` channels.
+- **Gradual Drifts** (e.g., lens dirt buildup, gradual light decay) route to `MAINTENANCE_TICKET` queues.
+
+### Layer 6: Multi-Node Adjacency & Correlation
+- Correlates events across physical camera nodes using configured spatial adjacency.
+- **Correlated Anomalies:** Simultaneous failures on adjacent nodes with shared infrastructure (e.g. power grid) indicate structural faults.
+- **Coordinated Sabotage:** Simultaneous localized tamper alerts on adjacent nodes suggest active perimeter breach attempts.
+
+### Layer 7: Explainability & Alerting
+- Highlights model focus regions using Grad-CAM heatmaps for any deep learning-driven classification decisions.
+- Dispatches formatted alerts, evidence frames, and status logs to mobile terminals via Telegram and SMS (Fast2SMS/Twilio).
+
+### Layer 8: Web Dashboard
+- **Backend:** FastAPI server serving REST APIs and streaming real-time video overlays over WebSockets.
+- **Frontend:** React dashboard built with responsive grid systems, SVG node status maps, interactive canvas-drawn zone editors, and real-time timeline charts.
+
+---
+
+## Directory Structure
+
+```
+T.R.A.C.E.D/
+├── alerting/                # Alert providers and messaging logic
+│   ├── sms_alerts.py        # Fast2SMS and Twilio client handlers
+│   └── telegram_alerts.py   # Telegram bot messaging and evidence uploaders
+├── backend/                 # FastAPI REST API and WebSocket handlers
+│   ├── main.py              # Application router, CORS configuration, and events
+│   └── pipeline.py          # Node pipeline manager, frame stores, and DB interfaces
+├── capture/                 # Camera frame ingestion
+│   ├── node_capture.py      # Downscaling, rate-limiting, and OpenCV frame grabbers
+│   └── orchestrator.py      # Thread-managed multi-node camera capture pool
+├── data/                    # App configurations and evidence files (git-ignored)
+│   ├── node_config.json     # Configuration defining nodes, sources, and adjacency
+│   └── audit.csv            # Append-only hash-chained audit logs
+├── detection/               # Computer vision algorithms and ML inference hooks
+│   ├── adjacency.py         # Network spatial configuration loader
+│   ├── background_model.py  # MOG2 background subtractor wrappers
+│   ├── calibration.py       # Camera baseline configuration script
+│   ├── cnn_inference_hook.py# ML classification wrappers for deep learning models
+│   ├── edr.py               # Sobel Edge Density Ratio calculations
+│   ├── fssm.py              # Functional Settings Signature Matcher (FSSM)
+│   ├── gradcam.py           # Grad-CAM heatmap overlay generation
+│   ├── landmarks.py         # MediaPipe hand tracking interface
+│   ├── laplacian.py         # Blur detection and Laplacian variance
+│   └── low_light_enhancer.py# Zero-DCE++ ONNX inference engine
+├── frontend/                # React Dashboard Application
+│   ├── src/                 # React source code (components, pages, styles)
+│   ├── index.html           # Main template configuration
+│   └── vite.config.js       # Vite bundler server and port configuration
+├── models/                  # Pinned neural network weights
+│   └── zero_dce_plus.onnx   # Zero-DCE++ model for low-light execution
+├── scripts/                 # Maintenance, dataset prep, and offline training
+│   ├── hardware_check.py    # Performance profiling and profiling tools
+│   ├── train_xgboost.py     # Offline training script for FSSM classifiers
+│   └── tune_edr_threshold.py# Optimal threshold calculators for signal evaluators
+├── state/                   # State machines, buffers, and audit loggers
+│   ├── audit_log.py         # Append-only SHA-256 chain log manager
+│   ├── drift_router.py      # Maintenance vs. security classifier
+│   └── tamper_state_machine.py # State machine for transition and cooldowns
+└── tests/                   # Complete Unit and Integration Test Suite
+```
+
+---
+
+## Setup & Running Guide
+
+### Prerequisites
+- Python 3.12+
+- Node.js 18+
+
+---
+
+### 1. Backend Server Setup
+
+Clone and initialize the virtual environment:
+
+```powershell
+# Navigate to root directory
+cd c:\Master_Brain\Projects\tamperguard
+
+# Create and activate virtual environment
+python -m venv venv
+.\venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+Start the FastAPI application:
+
+```powershell
+uvicorn backend.main:app --reload --port 8000
+```
+
+The API will be available at `http://localhost:8000` with Swagger docs at `http://localhost:8000/docs`.
+
+---
+
+### 2. Frontend Application Setup
+
+Navigate to the frontend directory, install npm packages, and start the development server:
+
+```powershell
+# Navigate to frontend directory
+cd frontend
+
+# Install node dependencies
+npm install
+
+# Start Vite dev server
+npm run dev
+```
+
+The React dashboard will run locally on `http://localhost:3000`.
+
+---
+
+## Security & Verification
+
+T.R.A.C.E.D ensures forensic accountability for every alert generated. 
+
+Every state change is logged to the append-only database [data/audit.csv](file:///c:/Master_Brain/Projects/tamperguard/data/audit.csv). Every log entry contains the cryptographic hash of the current row concatenated with the previous row's hash.
+
+```
+Row N Hash = SHA-256(Timestamp + NodeID + State + ImageHash + Row N-1 Hash)
+```
+
+The dashboard runs a verification check using `AuditLog.verify()`. If any history log, timestamp, or evidence file is altered, deleted, or inserted out of order, the chain verification fails, flag-marking the dashboard log as compromised.
