@@ -1,7 +1,7 @@
 import argparse
 import time
 from pathlib import Path
-from datetime import datetime 
+from datetime import datetime
 import cv2
 
 def open_capture(source):
@@ -13,7 +13,6 @@ def open_capture(source):
     cap = cv2.VideoCapture(source, backend)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     return cap
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -76,7 +75,6 @@ def main():
         writer.release()
     cap.release()
     cv2.destroyAllWindows()
-
 
 if __name__ == "__main__":
     main()

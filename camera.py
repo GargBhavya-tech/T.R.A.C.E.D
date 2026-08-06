@@ -1,14 +1,7 @@
-"""
-feed.py — bare-minimum IP camera capture. Open feed, preview, record.
-
-Usage:
-    python feed.py --source "rtsp://192.168.1.64:554/stream1"
-    python feed.py --source 0   # local webcam test
-"""
 import argparse
 import time
 from pathlib import Path
-from datetime import datetime  # <-- Add this line
+from datetime import datetime
 import cv2
 
 def open_capture(source):
@@ -20,7 +13,6 @@ def open_capture(source):
     cap = cv2.VideoCapture(source, backend)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     return cap
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -83,7 +75,6 @@ def main():
         writer.release()
     cap.release()
     cv2.destroyAllWindows()
-
 
 if __name__ == "__main__":
     main()

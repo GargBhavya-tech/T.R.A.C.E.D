@@ -1,0 +1,24 @@
+# TamperGuard — pinned dependencies (Ticket #1)
+# Pinning now avoids a mid-hackathon MediaPipe/OpenCV/protobuf version clash.
+# If a pin fails to resolve on your platform, relax ONLY that one pin and
+# re-freeze; don't unpin everything.
+
+opencv-python==4.10.0.84
+numpy==1.26.4
+streamlit==1.38.0
+mediapipe==0.10.14
+torch==2.4.1
+torchvision==0.19.1
+python-telegram-bot==21.6
+requests==2.32.3         # used by alerting/sms_alerts.py (Fast2SMS/Twilio HTTP APIs)
+pytest==8.3.3
+psutil==6.0.0        # used by Ticket #2 for CPU% logging
+pandas==2.2.2         # used by Ticket #4 label CSVs and Phase 9 metrics
+
+# Backend API for the React dashboard (not a numbered build-map ticket —
+# see docs/react_dashboard.md)
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+websockets==13.1
+python-multipart==0.0.12
+onnxruntime==1.28.0
