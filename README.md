@@ -156,7 +156,7 @@ Navigate to the frontend directory, install npm packages, and start the developm
 # Navigate to frontend directory
 cd frontend
 
-# Install node dependencies
+# Install node  dependencies
 npm install
 
 # Start Vite dev server
