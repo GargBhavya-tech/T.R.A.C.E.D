@@ -21,11 +21,14 @@ export default function Sidebar() {
       style={{
         width: "var(--sidebar-width)",
         flexShrink: 0,
-        borderRight: "1px solid var(--border-hairline)",
+        borderRight: "1px solid rgba(0, 255, 204, 0.1)",
         display: "flex",
         flexDirection: "column",
         padding: "var(--space-3)",
         gap: 2,
+        background: "rgba(10, 10, 20, 0.4)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
       }}
     >
       {NAV.map(({ to, label, Icon }) => (

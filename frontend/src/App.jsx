@@ -15,27 +15,41 @@ import MetricsPanel from "./pages/MetricsPanel";
 
 import { api } from "./api";
 
+import DashboardBackground3D from "./components/DashboardBackground3D";
+
 function DashboardLayout() {
   return (
-    <div className="app-grid">
-      <div className="app-topbar">
-        <TopStatusBar />
-      </div>
-      <div className="app-sidebar" style={{ display: "flex", flexDirection: "column" }}>
-        <Sidebar />
-      </div>
-      <main className="app-main"
-        style={{
-          padding: "var(--space-6) var(--space-7)",
-          background: "var(--bg-void)",
-          display: "flex",
-          justifyContent: "center", /* Center content */
-        }}
-      >
-        <div style={{ width: "100%", maxWidth: 1080 }}>
-          <Outlet />
+    <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+      {/* 3D canvas — z-index 0, fills screen */}
+      <DashboardBackground3D />
+
+      {/* UI sits above the canvas — z-index 1 */}
+      <div style={{ position: 'relative', zIndex: 1, height: '100%' }}>
+        <div className="app-grid" style={{ backgroundColor: 'transparent' }}>
+          <div className="app-topbar">
+            <TopStatusBar />
+          </div>
+          <div className="app-sidebar" style={{ display: 'flex', flexDirection: 'column' }}>
+            <Sidebar />
+          </div>
+          <main
+            className="app-main"
+            style={{
+              padding: 'var(--space-6) var(--space-7)',
+              background: 'rgba(5, 8, 16, 0.55)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+              borderLeft: '1px solid rgba(0, 220, 180, 0.12)',
+              display: 'flex',
+              justifyContent: 'center',
+            }}
+          >
+            <div style={{ width: '100%', maxWidth: 1080 }}>
+              <Outlet />
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

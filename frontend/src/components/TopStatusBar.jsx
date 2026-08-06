@@ -25,7 +25,10 @@ export default function TopStatusBar() {
         alignItems: "center",
         justifyContent: "space-between",
         padding: "0 var(--space-5)",
-        borderBottom: "1px solid var(--border-hairline)",
+        borderBottom: "1px solid rgba(0, 255, 204, 0.1)",
+        background: "rgba(10, 10, 20, 0.4)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>

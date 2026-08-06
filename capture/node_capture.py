@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -5,6 +6,9 @@ from typing import Optional, Union
 
 import cv2
 import numpy as np
+
+# Force FFmpeg backend in OpenCV to drop buffers and prioritize low latency for RTSP streams
+os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|fflags;nobuffer|flags;low_delay"
 
 DEFAULT_TARGET_FPS = 4.0
 DEFAULT_DOWNSCALE_HEIGHT = 480
@@ -71,12 +75,46 @@ class NodeCapture:
             )
             self._reader_thread.start()
 
-    def _reader_loop(self):
-        while not self._stop_reader.is_set():
-            ok, img = self._cap.read()
-            if ok and img is not None:
+            # Wait up to 5 seconds for the first frame to arrive
+            start_wait = time.monotonic()
+            while time.monotonic() - start_wait < 5.0:
                 with self._frame_lock:
-                    self._latest_network_frame = img.copy()
+                    if self._latest_network_frame is not None:
+                        break
+                time.sleep(0.1)
+            
+            with self._frame_lock:
+                if self._latest_network_frame is None:
+                    raise RuntimeError(f"NodeCapture[{node_id}]: connected but no frames arrived within 5s.")
+
+    def _reader_loop(self):
+        last_decode = 0
+        min_decode_interval = 1.0 / self.target_fps
+        
+        while not self._stop_reader.is_set():
+            # grab() is extremely fast as it only demuxes the frame but doesn't decode it.
+            # Running this in a tight loop clears the RTSP buffer and prevents latency buildup.
+            ret = self._cap.grab()
+            
+            if ret:
+                now = time.monotonic()
+                if now - last_decode >= min_decode_interval:
+                    ok, img = self._cap.retrieve()
+                    if ok and img is not None:
+                        with self._frame_lock:
+                            self._latest_network_frame = img.copy()
+                        last_decode = now
+            else:
+                # Connection lost or EOF, attempt to reconnect
+                self._cap.release()
+                time.sleep(2.0)  # Wait before reconnecting
+                if self._stop_reader.is_set():
+                    break
+                self._cap = cv2.VideoCapture(self.source)
+                self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                if self.is_network_stream:
+                    self._cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, _RTSP_READ_TIMEOUT_MS)
+                    self._cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, _RTSP_READ_TIMEOUT_MS)
 
     def is_webcam(self) -> bool:
         return isinstance(self.source, int)
