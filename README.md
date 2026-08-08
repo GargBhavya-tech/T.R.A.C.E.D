@@ -9,7 +9,7 @@
 [![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://reactjs.org)
 [![Build Status](https://img.shields.io/badge/Status-Production_Ready-brightgreen.svg)]()
 
-![Hero Image Placeholder](docs/hero_image.png)
+
 
 </div>
 
@@ -116,17 +116,7 @@ flowchart LR
 | **Backend & API** | `FastAPI`, `WebSockets` | Async real-time telemetry and threshold configuration |
 | **Frontend UI** | `React`, `Vite` | Live dashboard, zone editor, and active alert monitoring |
 
----
 
-## 📸 Screenshots
-
-> **Live Tamper Dashboard**  
-![Dashboard](docs/dashboard.png)
-
-> **Detection Pipeline & Grad-CAM Output**  
-![Detection](docs/live_detection.png)
-
----
 
 ## 🧠 Deep Dive: The Layers
 
